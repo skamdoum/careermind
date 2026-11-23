@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import OpenAI from "openai";
-import { PilotGuard } from "../eval/pilot-guard";
+import { PilotGuard, validatePilotSelection } from "../eval/pilot-guard";
 const endpoint = "https://api.openai.com/v1/responses";
 const params = (model = "gpt-6-luna") => ({ method: "POST", body: JSON.stringify({ model, reasoning: model === "gpt-6-luna" ? { effort: "none" } : undefined, input: "Synthetic" }) });
 const receipt = (input = 100, output = 100) => Response.json({ id: "synthetic", status: "completed", usage: { input_tokens: input, output_tokens: output }, output: [] });
@@ -171,4 +171,49 @@ test("incomplete responses retain known billable usage, output diagnostics and l
   assert.equal(g.receipts.length, 1); assert.equal(g.receipts[0].providerStatus, "incomplete");
   assert.deepEqual(g.receipts[0].incompleteDetails, { reason: "max_output_tokens" });
   assert.ok(g.receipts[0].latencyMs >= 0); assert.ok(g.reservedUsd > 0);
+});
+
+test("completed malformed and schema-invalid outputs retain usage and stop before another call", async () => {
+  for (const output of [null, [{ type: "message" }], ...['{"answer":"ok"} trailing', '{"answer":7}', '{}', 1].map(text =>
+    [{ type: "message", content: [{ type: "output_text", text }] }])]) {
+    const g = setup(); let calls = 0;
+    const f = g.wrap(async () => { calls++; return Response.json({ status: "completed", usage: { input_tokens: 100, output_tokens: 20 }, output }); });
+    const init = params();
+    init.body = JSON.stringify({ ...JSON.parse(init.body), text: { format: { type: "json_schema", schema: { type: "object", properties: { answer: { type: "string" } }, required: ["answer"], additionalProperties: false } } } });
+    await assert.rejects(f(endpoint, init), /Malformed or schema-invalid/);
+    assert.equal(g.receipts.length, 1); assert.equal(g.receipts[0].output, 20);
+    await assert.rejects(f(endpoint, init)); assert.equal(calls, 1);
+  }
+});
+
+test("pilot selection rejects substitutions and duplicates", () => {
+  const ids = ["GI-01-strong-hidden-evidence", "GI-02-genuine-capability-gap", "GI-03-scope-mismatch-platform-api",
+    "GI-05-participation-vs-ownership", "GI-06-altitude-senior-to-principal"];
+  const options = { ids, runs: 1, candidate: "gpt-6-luna", judge: "gpt-4.1-mini", effort: "none", skipJudges: false, diagnostic: false };
+  assert.doesNotThrow(() => validatePilotSelection(options));
+  for (const id of ["GI-04", ids[0]]) {
+    assert.throws(() => validatePilotSelection({ ...options, ids: [...ids.slice(0, 4), id] }), /exactly GI-01/);
+  }
+});
+
+test("pilot permits one uploaded fixture reference and blocks unbounded file inputs", async () => {
+  const local = { type: "input_file", file_id: "fixture" };
+  for (const content of [[local], [local, local], [{ ...local, file_id: "unknown" }], [{ ...local, file_url: "https://example.com/resume" }]]) {
+    const g = setup(); let calls = 0;
+    const f = g.wrap(async url => {
+      if (String(url).endsWith("/files")) return Response.json({ id: "fixture" });
+      calls++;
+      return receipt();
+    });
+    const body = new FormData();
+    body.set("file", new File(["synthetic"], "resume.txt", { type: "text/plain" }));
+    body.set("purpose", "user_data");
+    await f("https://api.openai.com/v1/files", { method: "POST", body });
+    const request = f(endpoint, { method: "POST", body: JSON.stringify({
+      ...JSON.parse(params().body), input: [{ role: "user", content }],
+    }) });
+    if (content[0] === local && content.length === 1) await request;
+    else await assert.rejects(request, /single guarded fixture reference/);
+    assert.equal(calls, content[0] === local && content.length === 1 ? 1 : 0);
+  }
 });

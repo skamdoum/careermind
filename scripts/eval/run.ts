@@ -351,6 +351,8 @@ async function main(): Promise<void> {
 
       perRunResults.push(result);
       allResults.push(result);
+      // Preserve completed scenarios if a later request trips the pilot guard.
+      if (activePilot) writeRawJson({ reportDir, results: allResults });
       console.log(
         `[eval]   ${rubric.pass ? "✅" : "❌"} turns=${result.turn_count} dur=${(duration_ms / 1000).toFixed(1)}s stop=${result.stop_reason} cls=${result.actual.classification}`
       );

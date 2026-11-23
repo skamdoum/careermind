@@ -2,6 +2,7 @@
 // not a provider billing guarantee. No prompts or scoring are changed.
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { analyzeSchemaOutput, validateSchemaSubset } from "./reconstruct-followup";
 
 export const PILOT_LIMITS = {
   scenarios: 5, runs: 1, agentTurns: 8, agentCalls: 35, judgeCalls: 200,
@@ -10,9 +11,22 @@ export const PILOT_LIMITS = {
 };
 export const GI01_DIAGNOSTIC_LIMITS = { ...PILOT_LIMITS, scenarios: 1, agentTurns: 7, agentCalls: 7, judgeCalls: 40, uploads: 1 };
 export const PAIRED_REPLAY_LIMITS = { ...PILOT_LIMITS, scenarios: 1, agentTurns: 2, agentCalls: 2, judgeCalls: 0, uploads: 1 };
+const pilotScenarioIds = new Set([
+  "GI-01-strong-hidden-evidence",
+  "GI-02-genuine-capability-gap",
+  "GI-03-scope-mismatch-platform-api",
+  "GI-05-participation-vs-ownership",
+  "GI-06-altitude-senior-to-principal",
+]);
 export function validatePilotSelection(args: { ids: string[]; runs: number; candidate?: string; judge?: string; effort?: string; skipJudges: boolean; diagnostic: boolean }) {
-  const validIds = args.diagnostic ? args.ids.length === 1 && args.ids[0] === "GI-01-strong-hidden-evidence" : args.ids.length === 5;
-  if (!validIds || args.runs !== 1 || args.candidate !== "gpt-6-luna" || args.judge !== "gpt-4.1-mini" || args.effort !== "none" || args.skipJudges) throw Error("Invalid bounded pilot selection: diagnostic requires GI-01 only, one run, Luna/none and GPT-4.1 mini judges");
+  const validIds = args.diagnostic
+    ? args.ids.length === 1 && args.ids[0] === "GI-01-strong-hidden-evidence"
+    : new Set(args.ids).size === pilotScenarioIds.size && args.ids.length === pilotScenarioIds.size
+      && args.ids.every(id => pilotScenarioIds.has(id));
+  const selection = args.diagnostic ? "GI-01 only" : "exactly GI-01, GI-02, GI-03, GI-05 and GI-06";
+  if (!validIds || args.runs !== 1 || args.candidate !== "gpt-6-luna" || args.judge !== "gpt-4.1-mini" || args.effort !== "none" || args.skipJudges) {
+    throw Error(`Invalid bounded pilot selection: requires ${selection}, one run, Luna/none and GPT-4.1 mini judges`);
+  }
 }
 // Keep stack frames and synthetic output, but omit secrets and machine identity.
 export function diagnosticJSON(value: unknown) {
@@ -48,6 +62,7 @@ export class PilotGuard {
   private replayModels = new Set<string>();
   private replayBody?: string;
   private scenarios = new Set<string>();
+  private uploadedFileIds = new Set<string>();
   reportPath?: string;
   constructor(readonly resumeBytes: number, readonly threshold = 5, readonly diagnostic = false, readonly paired = false) {
     if (!Number.isFinite(threshold) || threshold <= 0 || threshold > (diagnostic || paired ? 1 : 5)) throw Error(`Pilot threshold must be > 0 and <= $${diagnostic || paired ? 1 : 5}`);
@@ -107,14 +122,31 @@ export class PilotGuard {
       const method = init?.method ?? "GET";
       if (Number(new Headers(init?.headers).get("x-stainless-retry-count") ?? 0) !== 0) this.stop("Pilot blocks automatic retries");
       let model = "", reservation = 0, outputCap = 0;
+      let outputSchema: unknown;
+      let uploadingFixture = false;
       if (method === "POST" && target.pathname === "/v1/responses") {
         if (typeof init?.body !== "string") this.stop("Uninspectable evaluation request");
         const body = JSON.parse(init.body);
         model = body.model;
+        if (body.text?.format?.type === "json_schema") {
+          outputSchema = body.text.format.schema;
+          validateSchemaSubset(outputSchema);
+        }
         if (!(this.paired ? ["gpt-6-luna", "gpt-6-sol"] : ["gpt-6-luna", "gpt-4.1-mini"]).includes(model)) this.stop("Unapproved pilot model");
         const agent = model !== "gpt-4.1-mini";
+        type InputPart = { type?: string; content?: unknown; file_id?: string; file_data?: unknown; file_url?: unknown };
+        const input: InputPart[] = Array.isArray(body.input) ? body.input : [];
+        const content = input.flatMap((item): InputPart[] =>
+          Array.isArray(item?.content) ? item.content : [item],
+        );
+        const files = content.filter(part => part?.type === "input_file");
+        if (files.length > 1 || files.some(part => !agent || !part.file_id || !this.uploadedFileIds.has(part.file_id)
+            || part.file_data != null || part.file_url != null)) this.stop("Pilot requires a single guarded fixture reference");
+        if (content.some(part => part?.type !== "input_file" && part?.type !== "input_text")) {
+          this.stop("Unsupported pilot input content");
+        }
         if (agent && body.reasoning?.effort !== "none") this.stop("Pilot requires reasoning none");
-        if (body.tools?.length || body.stream || body.background || body.previous_response_id || body.conversation || body.service_tier && body.service_tier !== "default") this.stop("Unsupported pilot request options");
+        if (body.tools?.length || body.stream || body.background || body.previous_response_id || body.conversation || body.prompt_cache_retention || body.service_tier && body.service_tier !== "default") this.stop("Unsupported pilot request options");
         outputCap = agent ? this.limits.agentOutput : this.limits.judgeOutput;
         body.max_output_tokens = Math.min(body.max_output_tokens ?? outputCap, outputCap);
         body.service_tier = "default";
@@ -136,6 +168,7 @@ export class PilotGuard {
         const file = init?.body instanceof FormData ? init.body.get("file") : null;
         if (!(file instanceof Blob) || file.size > this.resumeBytes || file.type !== "text/plain" || (init!.body as FormData).get("purpose") !== "user_data" || ++this.uploads > this.limits.uploads) this.stop("Pilot upload limit");
         reservation = 0.01;
+        uploadingFixture = true;
       } else if (!(method === "GET" && (this.paired ? /^\/v1\/models\/(gpt-6-luna|gpt-6-sol)$/ : /^\/v1\/models\/(gpt-6-luna|gpt-4\.1-mini)$/).test(target.pathname))) this.stop("Unapproved pilot API endpoint");
       if (this.reservedUsd + reservation > this.threshold) this.stop("Pilot spending threshold");
       // Retain reservations even on ambiguous failures; never refund and retry.
@@ -148,6 +181,11 @@ export class PilotGuard {
           try { providerError = (await response.clone().json()).error; } catch { providerError = "Non-JSON provider error"; }
           this.failure = { stage: "provider_http", status: response.status, requestId: response.headers.get("x-request-id"), error: providerError };
           this.stop(`Pilot provider HTTP ${response.status} at ${target.pathname}`);
+        }
+        if (uploadingFixture) {
+          const receipt = await response.clone().json();
+          if (typeof receipt?.id !== "string" || !receipt.id) this.stop("Invalid pilot fixture upload receipt");
+          this.uploadedFileIds.add(receipt.id);
         }
         if (model) {
           const receipt = await response.clone().json();
@@ -171,6 +209,13 @@ export class PilotGuard {
           if (!(receipt.status === "completed" || this.paired && receipt.status === "incomplete") || !validUsage || output > outputCap) {
             this.failure = { stage: "provider_receipt", ...metadata };
             this.stop("Incomplete or invalid provider receipt");
+          }
+          if (!this.paired && outputSchema) {
+            const structured = analyzeSchemaOutput(receipt.output, outputSchema);
+            if (!structured.exactlyOneSchemaObject) {
+              this.failure = { stage: "structured_output", ...metadata, structured };
+              this.stop("Malformed or schema-invalid structured output");
+            }
           }
         }
         return response;

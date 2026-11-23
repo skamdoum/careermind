@@ -42,8 +42,9 @@ export function validateSchemaSubset(schema: any) {
   for (const item of Object.values(schema.properties ?? {})) validateSchemaSubset(item);
   if (schema.items) validateSchemaSubset(schema.items);
 }
-export function analyzeSchemaOutput(output: any[], schema: any) {
-  const text = output.filter(item => item.type === "message").flatMap(item => item.content).filter(item => item.type === "output_text").map(item => item.text).join("");
+export function analyzeSchemaOutput(output: unknown, schema: any) {
+  let text = "";
+  let phases: unknown[] = [];
   const errors: string[] = [];
   function validate(value: any, rule: any, path = "$") {
     const valid = rule.type === "object" ? value !== null && typeof value === "object" && !Array.isArray(value) : rule.type === "array" ? Array.isArray(value) : rule.type === "integer" ? Number.isInteger(value) : typeof value === rule.type;
@@ -59,7 +60,19 @@ export function analyzeSchemaOutput(output: any[], schema: any) {
     if (rule.type === "array") value.forEach((item: unknown, i: number) => validate(item, rule.items, `${path}[${i}]`));
   }
   let jsonError: string | null = null;
-  try { validate(JSON.parse(text), schema); } catch (error) { jsonError = error instanceof Error ? error.message : String(error); }
+  try {
+    if (!Array.isArray(output)) throw Error("Output must be an array");
+    const messages = output.filter(item => item?.type === "message");
+    phases = messages.map(item => item.phase ?? null);
+    text = messages.flatMap(item => {
+      if (!Array.isArray(item.content)) throw Error("Message content must be an array");
+      return item.content;
+    }).filter(item => item?.type === "output_text").map(item => {
+      if (typeof item.text !== "string") throw Error("Output text must be a string");
+      return item.text;
+    }).join("");
+    validate(JSON.parse(text), schema);
+  } catch (error) { jsonError = error instanceof Error ? error.message : String(error); }
   return { exactlyOneSchemaObject: !jsonError && errors.length === 0, jsonError, schemaErrors: errors,
-    textLength: text.length, actionKeyOccurrences: (text.match(/"action"\s*:/g) ?? []).length, phases: output.filter(item => item.type === "message").map(item => item.phase ?? null) };
+    textLength: text.length, actionKeyOccurrences: (text.match(/"action"\s*:/g) ?? []).length, phases };
 }

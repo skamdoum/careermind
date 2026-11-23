@@ -18,6 +18,8 @@ const usageMessages: Record<string, string> = {
     AI_USAGE_UNAVAILABLE: "AI generation is temporarily unavailable. Your saved data has been kept. Please try again later.",
     AI_PROVIDER_REJECTED: "The AI provider could not process this input. Please check the resume and try again.",
     AI_PROVIDER_LIMIT: "The AI provider is temporarily unavailable. Please try again later.",
+    AI_PROVIDER_INCOMPLETE: "The AI provider did not finish this response. Please try again later.",
+    AI_MODEL_UNAVAILABLE: "AI generation is temporarily unavailable. Please try again later.",
 };
 export function usageErrorResponse(error: unknown) {
     if (!(error instanceof AIUsageError))

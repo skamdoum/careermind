@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type OpenAI from "openai";
+import { isMeteredModel } from "../openai/models";
 import { recordProviderMeasurement, type TelemetryScope } from "./telemetry";
 export type Route = "analysis" | "compare" | "kickoff" | "turn" | "recommendation" | "insights" | "strategy";
 export type Operation = {
@@ -21,6 +22,12 @@ const outputCaps: Record<Route, number> = { analysis: 8192, compare: 1536, kicko
 export class AIUsageError extends Error {
     constructor(public status: number, public code: string, public retryAfter = 0) { super(code); }
 }
+function requireCompletedResponse(response: OpenAI.Responses.Response) {
+    // Older saved receipts predate the status field.
+    if (response.status !== undefined && response.status !== "completed")
+        throw new AIUsageError(502, "AI_PROVIDER_INCOMPLETE");
+    return response;
+}
 export async function aiResponse(client: OpenAI, params: OpenAI.Responses.ResponseCreateParamsNonStreaming, route: Route, unmeteredEvaluation = false) {
     if (Buffer.byteLength(JSON.stringify(params.input), "utf8") > 512 * 1024)
         throw new AIUsageError(413, "AI_CONTEXT_TOO_LARGE");
@@ -33,7 +40,9 @@ export async function aiResponse(client: OpenAI, params: OpenAI.Responses.Respon
     const callIndex = c.call;
     const key = `response:${c.call++}`;
     if (Object.hasOwn(c.op.steps, key))
-        return c.op.steps[key] as OpenAI.Responses.Response;
+        return requireCompletedResponse(c.op.steps[key] as OpenAI.Responses.Response);
+    if (!isMeteredModel(params.model))
+        throw new AIUsageError(503, "AI_MODEL_UNAVAILABLE");
     await c.step("begin", key);
     const started = performance.now();
     let response: OpenAI.Responses.Response;
@@ -58,7 +67,7 @@ export async function aiResponse(client: OpenAI, params: OpenAI.Responses.Respon
     } // Network errors, timeouts and server errors remain ambiguous, not refunds.
     const saved = { request_id: (response as OpenAI.Responses.Response & {
             _request_id?: string;
-        })._request_id, id: response.id, model: response.model, output_text: response.output_text, usage: response.usage };
+        })._request_id, id: response.id, model: response.model, status: response.status, output_text: response.output_text, usage: response.usage };
     const latencyMs = performance.now() - started;
     try {
         await c.step("response", key, saved);
@@ -71,7 +80,7 @@ export async function aiResponse(client: OpenAI, params: OpenAI.Responses.Respon
             outcome: response.status && response.status !== "completed" ? "incomplete" : "success",
         });
     }
-    return response;
+    return requireCompletedResponse(response);
 }
 export async function aiFile(client: OpenAI, file: File) {
     if (file.size > 5 * 1024 * 1024)

@@ -169,7 +169,7 @@ test("analysis correlation failure cannot change successful persistence", async 
 });
 test("incomplete response records usage without declaring provider completion", async () => {
   rows.clear();
-  await providerContext.run(context(), () => aiResponse({ responses: { create: async () => ({ ...receipt, status: "incomplete" }) } }, { model: "gpt-4.1", input: "" }, "analysis"));
+  await assert.rejects(providerContext.run(context(), () => aiResponse({ responses: { create: async () => ({ ...receipt, status: "incomplete" }) } }, { model: "gpt-4.1", input: "" }, "analysis")), { code: "AI_PROVIDER_INCOMPLETE" });
   const row = [...rows.values()][0];
   assert.equal(row.outcome, "incomplete"); assert.equal(row.estimated_cost_nanousd, 1_800_000);
 });

@@ -212,3 +212,40 @@ cache writes. Neither repeated JSON or unrelated text. Total estimate $0.0228748
 no retry or judge call. These single observations do not establish reliability,
 production readiness, or a Luna-specific/shared failure cause. Further paid runs
 require separate authorization.
+
+### Five-scenario Luna pilot — November 22, 2026 (November 23 UTC)
+
+Completed exactly one run of each original GI-01, GI-02, GI-03, GI-05 and GI-06
+scenario using Luna/none and GPT-4.1 mini judges. No retries or Sol calls.
+Local artifacts: `reports/2026-11-23T00-10-39-562Z-gpt-6-luna/`:
+`raw.json`, `summary.md`, trajectories, full `pilot-control.json` receipts, and
+cache-aware accounting in `analysis.json`. Historical artifacts were retained.
+
+All five completed without malformed/incomplete outputs. Deterministic rubric:
+2/5 passes (GI-03, GI-05); classification 5/5; grounding violations 0; repetition
+and gate coercions 0. All stopped voluntarily within recommended turn limits.
+Judge grounding 39/39; unnecessary follow-ups 0/2; question relevance 5/5.
+GI-01 omitted its required residual gap. GI-02's forbidden substring appears
+inside a negated clause tagged adjacent (judge grounding accepted it). GI-06
+names portfolio/cross-org scope but omits the required literal "principal".
+Existing scoring and rubrics remain unchanged.
+
+Observed: 12 candidate calls (66,344 input / 11,390 output tokens), 58 judge calls
+(45,682 / 6,393), zero reasoning tokens. Mean agent investigation duration 17.3s
+(excludes judging); mean candidate API latency 6.98s. Conservative pre-run bound
+$3.626516; uncached-rate estimate $0.040831; cache-aware estimate $0.03606066
+using observed cache reads/writes and official Standard rates. These are usage
+estimates, not billing receipts. Five synthetic text uploads; no production data.
+
+Historical GPT-4.1 baseline: 10/15 rubric passes (66.7%), 14/15 classifications
+(93.3%), judge grounding 144/146 (98.6%). Current 40%, 100%, 100% are descriptive
+only: one versus three runs per scenario cannot establish a regression or gain.
+Investigate the missing GI-01 residual and review the two wording-sensitive
+failures before a larger repeated evaluation; the earlier malformed Luna output
+remains unexplained. No production-readiness claim follows from this pilot.
+
+Offline preparation: 43 guard/parser/model/replay tests, 15 deterministic metric
+assertions, TypeScript and targeted ESLint passed. Evaluation-only changes add
+completed-output schema validation, exact five-scenario selection and immediate
+completed-result checkpoints. Production prompts, schemas, simulator and scoring
+were verified unchanged against the pre-migration baseline.

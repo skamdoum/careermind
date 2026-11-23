@@ -4,6 +4,12 @@ export const EVALUATION_JUDGE_MODEL = process.env.OPENAI_JUDGE_MODEL?.trim() || 
 
 export type ReasoningEffort = "none" | "low" | "medium" | "high";
 
+// Match the model IDs accepted by the metered database receipt RPC.
+export function isMeteredModel(model: string | undefined): boolean {
+  return model === "gpt-4.1" || model === "gpt-4.1-2025-04-14"
+    || model === "gpt-6-luna" || model === "gpt-6-sol";
+}
+
 // Keep legacy GPT-4 requests free of reasoning parameters. Luna/Sol otherwise
 // default to medium at the provider, so explicitly disable reasoning here.
 export function responseModelSettings(model = GENERATION_MODEL, effort?: ReasoningEffort): {

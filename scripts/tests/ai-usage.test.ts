@@ -64,8 +64,9 @@ test('migration commits disabled and omission of enabled cannot authorize genera
     assert.equal(sql('begin;delete from public.ai_usage_settings;insert into public.ai_usage_settings(id)values(true);select enabled from public.ai_usage_settings;rollback;'), 'f');
 });
 for (const [model, input, output, expected] of [
-    ['gpt-6-luna', 20, 30, 17], ['gpt-6-luna', 1, 1, 1],
-    ['gpt-6-sol', 20, 30, 340], ['gpt-4.1', 20, 30, 280],
+    ['gpt-6-luna', 20, 30, 18], ['gpt-6-luna', 1, 1, 1],
+    ['gpt-6-luna', 272000, 30, 34015], ['gpt-6-luna', 272001, 30, 68023],
+    ['gpt-6-sol', 20, 30, 350], ['gpt-4.1', 20, 30, 280],
 ] as const) test(`model receipt settles ${model} ${input}/${output} at ${expected} micro-USD`, () => {
     // Preserve the first test's assertion of the migration's disabled state.
     reset(); const o = claim().operation; step(o, 'begin', 'response:0');
@@ -246,7 +247,7 @@ for (const jobs of [1, 2, 3])
         assert.equal(providerCalls, jobs);
         assert.equal(downloads, 1);
         assert.equal(Number(sql("select used from public.ai_usage_buckets where category='other'")), jobs);
-        assert.equal(Number(sql("select spent from public.ai_usage_buckets where category='budget'")), jobs * 17);
+        assert.equal(Number(sql("select spent from public.ai_usage_buckets where category='budget'")), jobs * 18);
     });
 test('anonymous Auth behavior preserved: Compare denies, supported routes remain per-user limited', async () => { reset(); resetProvider(); fixtureUser.is_anonymous = true; assert.equal((await compare(compareRequest())).status, 403); assert.equal(providerCalls + downloads, 0); const anonymous = randomUUID(); assert.ok(claim(anonymous, 'analysis').operation); assert.equal(claim(anonymous, 'turn').code, 'AI_IN_PROGRESS'); });
 test('provider timeout is not retried, refunded, or silently regenerated', async () => { reset(); resetProvider(); providerFailure = true; assert.equal((await compare(compareRequest())).status, 500); assert.equal(providerCalls, 1); const retry = await compare(compareRequest()); assert.equal(retry.status, 503); assert.equal((await retry.json()).data.code, 'AI_OUTCOME_UNCERTAIN'); assert.equal(providerCalls, 1); assert.equal(Number(sql("select reserved from public.ai_usage_buckets where category='budget'")), 2110000); });
@@ -551,7 +552,7 @@ for(const checkpoint of ['upload-only','response-saved'])test(`legacy stored Ana
     assert.equal(sql("select steps ? 'resumeSource' from public.ai_usage_operations"),'f');
     assert.equal(sql("select state from public.ai_usage_operations"),'failed');
     assert.equal(sql("select used from public.ai_usage_buckets where category='analysis'"),checkpoint==='upload-only'?'0':'1');
-    assert.equal(sql("select spent from public.ai_usage_buckets where category='budget'"),checkpoint==='upload-only'?'0':'17');
+    assert.equal(sql("select spent from public.ai_usage_buckets where category='budget'"),checkpoint==='upload-only'?'0':'18');
     assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"),'0');
 });
 test('unchanged stored Analyze recovery persists the original hash and completed replay ignores later file changes',async()=>{

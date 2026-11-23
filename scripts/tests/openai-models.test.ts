@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import Module, { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+import type OpenAI from "openai";
 import type { AgentTurnInput } from "../../lib/gap-investigation/agent";
 
 const require = createRequire(import.meta.url);
@@ -23,6 +24,7 @@ const original = (Module as any)._load;
   return original.call(this, name, ...args);
 };
 const { GENERATION_MODEL, EVALUATION_JUDGE_MODEL, responseModelSettings } = require("../../lib/openai/models.ts");
+const { aiResponse, providerContext } = require("../../lib/ai-usage/provider.ts") as typeof import("../../lib/ai-usage/provider");
 const { runAgentTurnFull } = require("../../lib/gap-investigation/agent.ts");
 const { generatePlanAssessment } = require("../../lib/gap-investigation/evaluate-plan-recommendation.ts");
 const { askJudge } = require("../eval/judges/_judge-client.ts");
@@ -106,4 +108,30 @@ test("judge uses Luna none and retains its structured result contract", async ()
   assert.equal(request.text.format.strict, true);
   assert.deepEqual(request.text.format.schema.required, ["score", "necessary", "grounded", "rationale"]);
   assert.deepEqual(result.response, output);
+});
+
+test("metered calls account incomplete responses and reject them on replay", async () => {
+  const response = { status: "incomplete", model: "gpt-6-luna", output_text: "{}", usage: { input_tokens: 1, output_tokens: 1 } };
+  let dispatched = 0;
+  const client = { responses: { create: async () => { dispatched++; return response; } } } as unknown as OpenAI;
+  const steps: Record<string, unknown> = {};
+  const context: import("../../lib/ai-usage/provider").Context = {
+    op: { id: "operation", owner: "owner", steps }, call: 0, upload: 0, providerError: false,
+    step: async (action, key, value) => {
+      if (action === "response") steps[key] = value;
+    },
+  };
+  const call = (model = "gpt-6-luna") => providerContext.run(context, () => aiResponse(client, { model, input: "Fixture" }, "analysis"));
+  await assert.rejects(call("gpt-6-luna-2026-11-15"), { code: "AI_MODEL_UNAVAILABLE" });
+  assert.equal(dispatched, 0);
+  context.call = 0;
+  await assert.rejects(call(), { code: "AI_PROVIDER_INCOMPLETE" });
+  assert.deepEqual(JSON.parse(JSON.stringify(steps["response:0"])), response);
+  context.call = 0;
+  await assert.rejects(call(), { code: "AI_PROVIDER_INCOMPLETE" });
+  context.call = 0;
+  const legacy = { model: "gpt-4.1", output_text: "{}" };
+  steps["response:0"] = legacy;
+  assert.deepEqual(await call(), legacy);
+  assert.equal(dispatched, 1);
 });

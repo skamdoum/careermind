@@ -9,6 +9,7 @@ export const PILOT_LIMITS = {
   uploads: 5, margin: 1.5,
 };
 export const GI01_DIAGNOSTIC_LIMITS = { ...PILOT_LIMITS, scenarios: 1, agentTurns: 7, agentCalls: 7, judgeCalls: 40, uploads: 1 };
+export const PAIRED_REPLAY_LIMITS = { ...PILOT_LIMITS, scenarios: 1, agentTurns: 2, agentCalls: 2, judgeCalls: 0, uploads: 1 };
 export function validatePilotSelection(args: { ids: string[]; runs: number; candidate?: string; judge?: string; effort?: string; skipJudges: boolean; diagnostic: boolean }) {
   const validIds = args.diagnostic ? args.ids.length === 1 && args.ids[0] === "GI-01-strong-hidden-evidence" : args.ids.length === 5;
   if (!validIds || args.runs !== 1 || args.candidate !== "gpt-6-luna" || args.judge !== "gpt-4.1-mini" || args.effort !== "none" || args.skipJudges) throw Error("Invalid bounded pilot selection: diagnostic requires GI-01 only, one run, Luna/none and GPT-4.1 mini judges");
@@ -42,28 +43,32 @@ export class PilotGuard {
   failure?: unknown;
   agentCalls = 0; judgeCalls = 0; uploads = 0;
   reservedUsd = 0; estimatedUsd = 0;
-  receipts: Array<{ model: string; input: number; output: number; estimatedUsd: number; latencyMs: number; responseId?: string; rawOutput?: unknown; providerStatus?: string; reportedModel?: string; requestId?: string | null; diagnostics?: unknown; rawUsage?: unknown; incompleteDetails?: unknown }> = [];
+  receipts: Array<{ model: string; input: number; output: number; estimatedUsd: number; latencyMs: number; responseId?: string; rawOutput?: unknown; providerStatus?: string; reportedModel?: string; requestId?: string | null; diagnostics?: unknown; rawUsage?: unknown; incompleteDetails?: unknown; rawResponse?: unknown }> = [];
   private scenarioCalls = 0;
+  private replayModels = new Set<string>();
+  private replayBody?: string;
   private scenarios = new Set<string>();
   reportPath?: string;
-  constructor(readonly resumeBytes: number, readonly threshold = 5, readonly diagnostic = false) {
-    if (!Number.isFinite(threshold) || threshold <= 0 || threshold > (diagnostic ? 1 : 5)) throw Error(`Pilot threshold must be > 0 and <= $${diagnostic ? 1 : 5}`);
+  constructor(readonly resumeBytes: number, readonly threshold = 5, readonly diagnostic = false, readonly paired = false) {
+    if (!Number.isFinite(threshold) || threshold <= 0 || threshold > (diagnostic || paired ? 1 : 5)) throw Error(`Pilot threshold must be > 0 and <= $${diagnostic || paired ? 1 : 5}`);
     if (!Number.isSafeInteger(resumeBytes) || resumeBytes < 0 || resumeBytes > 2048) throw Error("Pilot requires synthetic text fixtures <= 2048 bytes");
     if (this.maximumUsd() >= threshold) throw Error(`Worst-case estimate $${this.maximumUsd().toFixed(4)} is not below threshold`);
   }
-  get limits() { return this.diagnostic ? GI01_DIAGNOSTIC_LIMITS : PILOT_LIMITS; }
+  get limits() { return this.paired ? PAIRED_REPLAY_LIMITS : this.diagnostic ? GI01_DIAGNOSTIC_LIMITS : PILOT_LIMITS; }
   cost(model: string, input: number, output: number) {
     if (model === "gpt-6-luna") return (input * 0.1 + output * 0.5) / 1e6;
+    if (model === "gpt-6-sol" && this.paired) return (input * 2 + output * 10) / 1e6;
     if (model === "gpt-4.1-mini") return (input * 0.4 + output * 1.6) / 1e6;
     throw Error("Unapproved pilot model");
   }
   bound(model: string) {
-    const agent = model === "gpt-6-luna";
+    const agent = model !== "gpt-4.1-mini";
     // Byte upper bound for text tokens, plus file bytes and framing/schema slack.
     return this.cost(model, (agent ? this.limits.agentBytes : this.limits.judgeBytes) + this.resumeBytes + 4096,
       agent ? this.limits.agentOutput : this.limits.judgeOutput) * this.limits.margin;
   }
   maximumUsd() {
+    if (this.paired) return this.bound("gpt-6-luna") + this.bound("gpt-6-sol") + 0.01;
     // Uploads have no generation charge; reserve an extra cent per upload anyway.
     return this.limits.agentCalls * this.bound("gpt-6-luna") + this.limits.judgeCalls * this.bound("gpt-4.1-mini") + this.limits.uploads * 0.01;
   }
@@ -71,7 +76,7 @@ export class PilotGuard {
   stop(reason: string): never { this.stopped = reason; this.save(); throw Error(reason); }
   beginScenario(id: string) {
     this.assertHealthy();
-    if (this.diagnostic && id !== "GI-01-strong-hidden-evidence") this.stop("Diagnostic permits GI-01 only");
+    if ((this.diagnostic || this.paired) && id !== "GI-01-strong-hidden-evidence") this.stop("Diagnostic permits GI-01 only");
     if (this.scenarios.has(id) || this.scenarios.size >= this.limits.scenarios) this.stop("Pilot scenario/run limit");
     this.scenarios.add(id); this.scenarioCalls = 0;
   }
@@ -106,13 +111,19 @@ export class PilotGuard {
         if (typeof init?.body !== "string") this.stop("Uninspectable evaluation request");
         const body = JSON.parse(init.body);
         model = body.model;
-        if (!["gpt-6-luna", "gpt-4.1-mini"].includes(model)) this.stop("Unapproved pilot model");
-        const agent = model === "gpt-6-luna";
+        if (!(this.paired ? ["gpt-6-luna", "gpt-6-sol"] : ["gpt-6-luna", "gpt-4.1-mini"]).includes(model)) this.stop("Unapproved pilot model");
+        const agent = model !== "gpt-4.1-mini";
         if (agent && body.reasoning?.effort !== "none") this.stop("Pilot requires reasoning none");
         if (body.tools?.length || body.stream || body.background || body.previous_response_id || body.conversation || body.service_tier && body.service_tier !== "default") this.stop("Unsupported pilot request options");
         outputCap = agent ? this.limits.agentOutput : this.limits.judgeOutput;
         body.max_output_tokens = Math.min(body.max_output_tokens ?? outputCap, outputCap);
         body.service_tier = "default";
+        if (this.paired) {
+          if (body.max_output_tokens !== 4096 || this.replayModels.has(model)) this.stop("Paired replay permits exactly one 4096-token request per model");
+          const frozen = JSON.stringify({ ...body, model: undefined });
+          if (this.replayBody && this.replayBody !== frozen) this.stop("Paired replay request parameters differ");
+          this.replayBody = frozen; this.replayModels.add(model);
+        }
         const serialized = JSON.stringify(body);
         if (Buffer.byteLength(serialized) > (agent ? this.limits.agentBytes : this.limits.judgeBytes)) this.stop("Pilot input byte limit");
         if (!this.scenarios.size) this.stop("Pilot scenario not started");
@@ -125,7 +136,7 @@ export class PilotGuard {
         const file = init?.body instanceof FormData ? init.body.get("file") : null;
         if (!(file instanceof Blob) || file.size > this.resumeBytes || file.type !== "text/plain" || (init!.body as FormData).get("purpose") !== "user_data" || ++this.uploads > this.limits.uploads) this.stop("Pilot upload limit");
         reservation = 0.01;
-      } else if (!(method === "GET" && /^\/v1\/models\/(gpt-6-luna|gpt-4\.1-mini)$/.test(target.pathname))) this.stop("Unapproved pilot API endpoint");
+      } else if (!(method === "GET" && (this.paired ? /^\/v1\/models\/(gpt-6-luna|gpt-6-sol)$/ : /^\/v1\/models\/(gpt-6-luna|gpt-4\.1-mini)$/).test(target.pathname))) this.stop("Unapproved pilot API endpoint");
       if (this.reservedUsd + reservation > this.threshold) this.stop("Pilot spending threshold");
       // Retain reservations even on ambiguous failures; never refund and retry.
       this.reservedUsd += reservation; this.save();
@@ -141,7 +152,7 @@ export class PilotGuard {
         if (model) {
           const receipt = await response.clone().json();
           const input = receipt.usage?.input_tokens, output = receipt.usage?.output_tokens;
-          const metadata = { responseId: receipt.id, rawOutput: receipt.output, providerStatus: receipt.status,
+          const metadata = { rawResponse: receipt, responseId: receipt.id, rawOutput: receipt.output, providerStatus: receipt.status,
             reportedModel: receipt.model, requestId: response.headers.get("x-request-id"), rawUsage: receipt.usage,
             incompleteDetails: receipt.incomplete_details, diagnostics: inspectOutput(receipt.output), latencyMs: performance.now() - started };
           const validUsage = Number.isSafeInteger(input) && input >= 0 && Number.isSafeInteger(output) && output >= 0;
@@ -157,7 +168,7 @@ export class PilotGuard {
               this.stop("Provider usage exceeded conservative reservation");
             }
           }
-          if (receipt.status !== "completed" || !validUsage || output > outputCap) {
+          if (!(receipt.status === "completed" || this.paired && receipt.status === "incomplete") || !validUsage || output > outputCap) {
             this.failure = { stage: "provider_receipt", ...metadata };
             this.stop("Incomplete or invalid provider receipt");
           }

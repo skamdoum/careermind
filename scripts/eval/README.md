@@ -169,3 +169,46 @@ Artifacts exclude request credentials and real user inputs; known secrets and
 local identity paths are redacted while stack frames/line numbers remain useful.
 Only synthetic GI-01 fixture data is sent. Do not automatically repeat a failed
 diagnostic or interpret its operational threshold as a provider billing guarantee.
+
+### Isolated Luna/Sol paired follow-up replay
+
+This is an explicitly authorized, two-generation-call diagnostic, not a full
+scenario or judge evaluation:
+
+```sh
+EVAL_SPEND_LIMIT_USD=1 node --import tsx scripts/eval/paired-replay.ts --live
+node --import tsx --test scripts/tests/paired-replay.test.ts  # offline safeguards
+```
+
+The runner reconstructs the follow-up offline through the real production agent
+builder/driver using the saved November 15 kickoff and simulator answer. It
+checks the production schema hash and the exact saved synthetic answer. No live
+kickoff is generated. The original file ID was not saved, so one fresh upload of
+the identical fixture is shared by both calls. The shared body is frozen after
+that upload, saved with its hash, and must differ only in `model` at dispatch.
+
+The paired guard permits only one Luna and one Sol request, reasoning none,
+4096 output tokens, zero retries, no judges, one upload, and a $1 operational
+threshold. The conservative complete bound is $0.29715715 with the existing byte
+bounds and 50% token-cost margin. HTTP/API errors, transport failures, invalid
+usage, unexpected status, parameter differences or duplicate calls abort the pair.
+Anticipated incomplete/malformed model output is retained as a comparison outcome,
+not retried. Other pilot profiles retain their existing fail-closed behavior.
+
+Timestamped `*-gi01-paired-replay/` reports retain the frozen request (no auth
+headers), fixture/schema/body hashes, complete provider response JSON, request IDs,
+status/incomplete details, raw usage, output/schema diagnostics, latency and cost
+estimates. Synthetic fixture data only; normal artifact credential/path redaction
+applies. `comparison-analysis.json` can also account for reported cache-write fees;
+the guard's token estimate uses uncached input rates with a reservation margin.
+This is an operational threshold, not a provider billing guarantee.
+
+The authorized November 22 local-time pair (UTC artifact directory
+`2026-11-23T00-00-31-928Z-gi01-paired-replay`) completed with valid single schema
+objects for both models. Luna: 5631 input / 570 output / zero reasoning tokens,
+5.187 s, $0.0009888 estimated including reported cache writes. Sol: 5631 input /
+781 output / zero reasoning tokens, 5.944 s, $0.021886 estimated including reported
+cache writes. Neither repeated JSON or unrelated text. Total estimate $0.0228748;
+no retry or judge call. These single observations do not establish reliability,
+production readiness, or a Luna-specific/shared failure cause. Further paid runs
+require separate authorization.

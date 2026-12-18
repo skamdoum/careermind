@@ -9,6 +9,35 @@ const PROVIDER_URL = "https://api.openai.com/v1/responses";
 const LEGACY_ATTEMPT = "pr17-phase1-quality-gi03-luna-repeat1-followup";
 const LEGACY_HASH = "30c07d6d69bbab5bc7e2f83bea1b154f1544b0d53e93aeece33a90841c6e7a61";
 const LEGACY_HOLD = 16_179_375;
+export const PHASE4A_REVALIDATION = "pr17-phase4a-luna-v2";
+export const PHASE5 = "pr17-phase5-luna-v1";
+export const phase5Caps = [8192, 8192, 1536, 1536, 2400, 2400, 2400, 800, 1600] as const;
+// SHA-256 of the exact serialized synthetic requests, including the unique slot metadata.
+export const phase5Bodies = [
+  "11850e8047c2dd9138e7b93a18369f1664124965ebc7d18f41b49ec63af933d5",
+  "59aca54028ea6e0903f6f034bad7ed53b4c7871cc39b588926acbcea4994453f",
+  "435c3eb649653585f0298d1aee0938273257f15598dda2bed1926755df2dd8f9",
+  "9abfa5879426b5f58be4670646b57326bd61cb2669c64027d46f1b6a401ba12f",
+  "765ce1dbda7d1013adfd12a4dd973c725888ed2cf7c5761945baa671b470e38a",
+  "c14909e7db09471e4f751392e4576648f9fe2ea63a224de6bca27821df0b3264",
+  "b6adc1801434ada6731240337dd9bd354d0bbfa986bf4fc47226086667ace467",
+  "fba5ea7b076fc0cd30b0925e6f5bdf4e7937e53e9ecddf5eee798169cc52c98e",
+  "ad8cd1e6b3d7fa94ffe3608ac3da7333a07541b867e89a5b5248a2652a5b8147",
+] as const;
+export const PHASE5A = "pr17-phase5a-luna-v1";
+export const phase5aCaps = [8192, 8192, 8192, 8192, 8192, 8192] as const;
+const phase5aBodies = [
+  "c1e19145ed78b4ceba1b69aaff9a51e4eb292010beecae823178f6b58cc9fe32",
+  "a1d463049c66331a84dd46e21d415d791e9c8f6237c3c106909b37049ddc7ed5",
+  "3e34cb698bb0080eed842dea2e557078c3ae690f0f399e10f14f246c6aa8f9ae",
+  "636547bfd5fcd7f5bb9bd4066297a023751a06315017b9a53a803b88ac814c53",
+  "25c66a84d67625f8d55668baa33e4b0341f32d0a0f815dfed3fdeb5d54ac9985",
+  "8852e1d0f83601d1f8bfca3549a10ed58777daf91f29c7aea6500d9e9668b153",
+] as const;
+const PHASE4A_V1 = "pr17-phase4a-luna-v1";
+// Pin the original GI-03 hold and all three v1 records (two receipts and HTTP 500).
+// Any reconciliation or change to these records requires a new review.
+const REVIEWED_HISTORY = "55772c37b1556b7559df640595a2b9dff3adba4ac6edfeddb3140832e6257578";
 const settleReceived = Symbol("settleReceived");
 
 type Trace = {
@@ -43,6 +72,35 @@ type Entry = {
 };
 
 type State = { version: 1; attempts: Entry[] };
+
+function phase4aHistory(state: State) {
+  const history = state.attempts.filter(row => row.attemptId === LEGACY_ATTEMPT || row.approvalId === PHASE4A_V1);
+  if (createHash("sha256").update(JSON.stringify(history)).digest("hex") !== REVIEWED_HISTORY)
+    throw new Error("Phase 4A accounting history differs from the reviewed records");
+  if (state.attempts.some(row => !row.settlement && !history.includes(row)))
+    throw new Error("Unresolved evaluation reservation blocks dispatch");
+  return history;
+}
+
+function phase5History(state: State) {
+  const history = state.attempts.filter(row => row.attemptId === LEGACY_ATTEMPT ||
+    row.approvalId === PHASE4A_V1 || row.approvalId === PHASE4A_REVALIDATION);
+  if (createHash("sha256").update(JSON.stringify(history)).digest("hex") !==
+      "2d3925418a39ff7f79dcef5d9b25783de39550b619f10b213b5993f574cd1711")
+    throw new Error("Phase 5 requires the reviewed Phase 4A history and both holds");
+  if (state.attempts.some(row => !row.settlement && !history.includes(row)))
+    throw new Error("Unresolved evaluation reservation blocks dispatch");
+  return history;
+}
+
+function phase5aHistory(state: State) {
+  const history = phase5History(state);
+  const prior = state.attempts.filter(row => row.approvalId === PHASE5);
+  if (createHash("sha256").update(JSON.stringify(prior)).digest("hex") !==
+      "cce98ca6d67ee504ec38133bbe8c582f1ffbf37768a396794284ce21e4b5136c")
+    throw new Error("Phase 5A requires the nine reviewed Phase 5 settlements");
+  return [...history, ...prior];
+}
 
 const isCount = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 const isFingerprint = (hash: string) => /^[a-f0-9]{64}$/.test(hash);
@@ -115,6 +173,19 @@ export class EvaluationRequestJournal {
     return this.read().attempts.filter(entry => !entry.settlement);
   }
 
+  phase5Preflight(id: typeof PHASE5 | typeof PHASE5A = PHASE5) {
+    const state = this.read();
+    if (state.attempts.some(row => row.approvalId === id)) throw new Error("Phase 5 already started");
+    return id === PHASE5A ? phase5aHistory(state) : phase5History(state);
+  }
+
+  phase4aPreflight() {
+    const state = this.read();
+    if (state.attempts.some(row => row.approvalId === PHASE4A_REVALIDATION))
+      throw new Error("Phase 4A revalidation already started");
+    return phase4aHistory(state);
+  }
+
   reserve(args: Pick<Entry, "attemptId" | "approvalId" | "model" | "fingerprint" | "holdNanoUsd" | "deadlineMs"> & {
     approvedCeilingNanoUsd: number;
     preserveLegacyHold?: true;
@@ -124,7 +195,33 @@ export class EvaluationRequestJournal {
         || !positive(args.holdNanoUsd) || !positive(args.deadlineMs) || args.deadlineMs > 60_000
         || !positive(args.approvedCeilingNanoUsd)) throw new Error("Invalid approved request reservation");
       const unresolved = state.attempts.filter(entry => !entry.settlement);
-      if (unresolved.some(entry => args.preserveLegacyHold !== true || entry.attemptId !== LEGACY_ATTEMPT))
+      let priorSpend = 0;
+      if (args.approvalId === PHASE5 || args.approvalId === PHASE5A) {
+        const is5a = args.approvalId === PHASE5A;
+        const caps = is5a ? phase5aCaps : phase5Caps;
+        const bodies = is5a ? phase5aBodies : phase5Bodies;
+        const history = is5a ? phase5aHistory(state) : phase5History(state);
+        const previous = state.attempts.filter(row => row.approvalId === args.approvalId);
+        const slot = previous.length;
+        if (!args.preserveLegacyHold || args.model !== "gpt-6-luna" || args.deadlineMs !== 60_000
+          || args.approvedCeilingNanoUsd !== 500_000_000 || slot >= caps.length
+          || args.attemptId !== args.approvalId + ":" + slot || args.fingerprint !== bodies[slot]
+          || args.holdNanoUsd !== evaluationResponseReservation("gpt-6-luna", 71_680, caps[slot])
+          || state.attempts.some(row => row.fingerprint === args.fingerprint)
+          || previous.some((row, i) => row.attemptId !== args.approvalId + ":" + i || row.fingerprint !== bodies[i]
+            || row.settlement?.kind !== "validated_response"))
+          throw new Error("Outside the approved Phase 5 schedule");
+        priorSpend = history.reduce((sum, row) => sum + (row.settlement?.accountedNanoUsd ?? 0), 0);
+      } else if (args.approvalId === PHASE4A_REVALIDATION) {
+        if (!args.preserveLegacyHold || args.model !== "gpt-6-luna" || args.deadlineMs !== 60_000
+          || args.approvedCeilingNanoUsd !== 500_000_000 || !/^pr17-phase4a-luna-v2:[0-2]:GI-01:[0-6]$/.test(args.attemptId))
+          throw new Error("Outside the approved Phase 4A revalidation");
+        // Recheck under the journal lock for every reservation, including after restart.
+        const history = phase4aHistory(state);
+        if (history.some(row => row.fingerprint === args.fingerprint))
+          throw new Error("Historical evaluation request cannot be redispatched");
+        priorSpend = history.reduce((sum, row) => sum + (row.settlement?.accountedNanoUsd ?? 0), 0);
+      } else if (unresolved.some(entry => args.preserveLegacyHold !== true || entry.attemptId !== LEGACY_ATTEMPT))
         throw new Error("Unresolved evaluation reservation blocks dispatch");
       if (state.attempts.some(entry => entry.attemptId === args.attemptId)) throw new Error("Evaluation attempt was already dispatched");
       if (args.fingerprint === LEGACY_HASH) throw new Error("The original GI-03 request cannot be redispatched");
@@ -134,10 +231,9 @@ export class EvaluationRequestJournal {
       if (calls.some(entry => entry.approvedCeilingNanoUsd !== args.approvedCeilingNanoUsd))
         throw new Error("Approved budget changed across an existing run");
       const spent = calls.reduce((sum, entry) => sum + entry.settlement!.accountedNanoUsd, 0);
-      // Carry the original unresolved GI-03 exposure into the new cap. An
-      // opt-in admission neither settles its historical row nor releases it.
+      // Both reviewed holds remain unresolved and count at full value.
       const retained = unresolved.reduce((sum, entry) => sum + entry.holdNanoUsd, 0);
-      const used = spent + retained;
+      const used = priorSpend + spent + retained;
       if (!isCount(used) || used > args.approvedCeilingNanoUsd - args.holdNanoUsd)
         throw new Error("Request would exceed the remaining evaluation authorization");
       const clientRequestId = randomUUID();
@@ -243,7 +339,9 @@ export function trackedEvaluationFetch(journal: EvaluationRequestJournal, plan: 
       && /^pr17-gi01-luna-reliability-smoke:B:[1-3]$/.test(plan.attemptId)
       && plan.approvedCeilingNanoUsd === 210_000_000 && plan.preserveLegacyHold === true
       && plan.deadlineMs === 60_000 && model === "gpt-6-luna";
-    const maxOutput = approvedSmokeArmB ? 8192 : model === "gpt-4.1-mini" ? 1024 : 4096;
+    const phase5Slot = phase5Bodies.findIndex(hash => hash === plan.fingerprint);
+    const maxOutput = plan.approvalId === PHASE5A ? phase5aCaps[phase5aBodies.findIndex(hash => hash === plan.fingerprint)]
+      : plan.approvalId === PHASE5 ? phase5Caps[phase5Slot] : approvedSmokeArmB ? 8192 : model === "gpt-4.1-mini" ? 1024 : 4096;
     const maxAttachmentBytes = model === "gpt-4.1-mini" ? 0 : 2048;
     const body = JSON.parse(init.body);
     const bodyBytes = Buffer.byteLength(init.body);

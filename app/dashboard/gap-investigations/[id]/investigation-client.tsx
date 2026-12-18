@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import type { RecoveryState } from "@/lib/gap-investigation/recovery.server";
+import RecoveryControl from "./recovery-control";
 import PlanRecommendationSection from "./plan-recommendation";
 import Card from "@/app/components/ui/Card";
 import Badge from "@/app/components/ui/Badge";
@@ -17,6 +19,7 @@ import type {
 
 type Props = {
   initialBundle: InvestigationBundle;
+  recovery?: RecoveryState;
 };
 
 // Internal label — stored for evaluation and shown as a small debug
@@ -53,7 +56,7 @@ const SOURCE_LABEL = {
   inference: "Interpretation",
 } as const;
 
-export default function InvestigationClient({ initialBundle }: Props) {
+export default function InvestigationClient({ initialBundle, recovery = "ready" }: Props) {
   const [bundle, setBundle] = useState<InvestigationBundle>(initialBundle);
   const [content, setContent] = useState("");
   const [sending, setSending] = useState(false);
@@ -66,7 +69,7 @@ export default function InvestigationClient({ initialBundle }: Props) {
   const active = investigation.status === "active";
   const lastTurn = turns.at(-1);
   const currentQuestionId = active && lastTurn?.role === "assistant" ? lastTurn.id : null;
-  const canAnswer = active && currentQuestionId !== null;
+  const canAnswer = active && recovery === "ready" && currentQuestionId !== null;
   const savedAnswers = turns.filter(turn => turn.role === "user").length;
 
   useEffect(() => {
@@ -94,13 +97,14 @@ export default function InvestigationClient({ initialBundle }: Props) {
       );
       const json = await res.json();
       if (!res.ok || !json?.success) {
-        throw new Error(json?.error || "Failed to send your answer");
+        setError(json?.error || "We couldn't confirm your answer. Reload to check your progress.");
+        return;
       }
       scrollAfterAnswer.current = true;
       setBundle(json.data as InvestigationBundle);
       setContent("");
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Something went wrong");
+    } catch {
+      setError("We couldn't confirm your answer. Reload to check your progress.");
     } finally {
       setSending(false);
     }
@@ -275,7 +279,7 @@ export default function InvestigationClient({ initialBundle }: Props) {
         {!active && !concluded && <p className="text-[13px]">This investigation is abandoned. Its saved conversation remains available.</p>}
         {active && !canAnswer && (
           <div role="alert" className="text-[13px] space-y-2">
-            <p>Your last response is saved, but the next question is unavailable. Reload to check again. No conversation will be regenerated automatically.</p>
+            {lastTurn && <RecoveryControl id={investigation.id} target={lastTurn.id} state={recovery} saved={lastTurn.role === "user"} />}
             <a className="underline" href={`/dashboard/gap-investigations/${investigation.id}`}>Reload investigation</a>
           </div>
         )}
@@ -315,7 +319,8 @@ export default function InvestigationClient({ initialBundle }: Props) {
             </div>
             {error && (
               <div className="text-[13px] text-[color:var(--color-danger-text)]">
-                {error}
+                {error}{" "}
+                <a className="underline" href={`/dashboard/gap-investigations/${investigation.id}`}>Reload investigation</a>
               </div>
             )}
           </div>

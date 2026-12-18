@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type OpenAI from "openai";
 import { isMeteredModel } from "../openai/models";
-import { investigationOutputText } from "../openai/investigation-output";
+import { investigationOutputText as finalStructuredText, validStructuredText } from "../openai/investigation-output";
 import { recordProviderMeasurement, type TelemetryScope } from "./telemetry";
 export type Route = "analysis" | "compare" | "kickoff" | "turn" | "recommendation" | "insights" | "strategy";
 export type Operation = {
@@ -39,28 +39,38 @@ export async function aiResponse(client: OpenAI, params: OpenAI.Responses.Respon
     if (!c && !unmeteredEvaluation)
         throw new AIUsageError(503, "AI_OPERATION_REQUIRED");
     const format = params.text?.format;
-    const selectFinal = (route === "kickoff" || route === "turn") && format?.type === "json_schema" && format.strict ? format : undefined;
+    const investigation = route === "kickoff" || route === "turn";
+    const selectFinal = format?.type === "json_schema" && format.strict ? format : undefined;
+    const request = { ...params, max_output_tokens: outputCaps[route] };
+    if (selectFinal && !investigation && params.model === "gpt-6-luna" && !params.instructions) {
+        request.instructions = "Return the final structured JSON immediately. Keep field values concise. Do not emit commentary or extra whitespace.";
+    }
     const normalize = (response: OpenAI.Responses.Response): { output_text: string; output_invalid?: true } => {
         if (!selectFinal)
             return { output_text: response.output_text };
-        const text = investigationOutputText(response, selectFinal.schema);
+        const text = finalStructuredText(response, selectFinal.schema);
         return text === undefined ? { output_text: "", output_invalid: true } : { output_text: text };
     };
     if (!c) {
-        const response = await client.responses.create({ ...params, max_output_tokens: outputCaps[route] }, { maxRetries: 0, timeout: 60000 });
+        const response = await client.responses.create(request, { maxRetries: 0, timeout: 60000 });
         return selectFinal ? requireCompletedResponse({ ...response, ...normalize(response) }) : response;
     }
     const callIndex = c.call;
     const key = `response:${c.call++}`;
-    if (Object.hasOwn(c.op.steps, key))
-        return requireCompletedResponse(c.op.steps[key] as OpenAI.Responses.Response);
+    if (Object.hasOwn(c.op.steps, key)) {
+        const saved = requireCompletedResponse(c.op.steps[key] as OpenAI.Responses.Response);
+        // A pre-migration receipt may contain concatenated commentary. Never redispatch it.
+        if (selectFinal && !validStructuredText(saved.output_text, selectFinal.schema))
+            throw new AIUsageError(502, "AI_PROVIDER_INVALID_OUTPUT");
+        return saved;
+    }
     if (!isMeteredModel(params.model))
         throw new AIUsageError(503, "AI_MODEL_UNAVAILABLE");
     await c.step("begin", key);
     const started = performance.now();
     let response: OpenAI.Responses.Response;
     try {
-        response = await client.responses.create({ ...params, max_output_tokens: outputCaps[route] }, { maxRetries: 0, timeout: 60000, headers: { "X-Client-Request-Id": `${c.op.id}-${key}` } });
+        response = await client.responses.create(request, { maxRetries: 0, timeout: 60000, headers: { "X-Client-Request-Id": `${c.op.id}-${key}` } });
     }
     catch (error) {
         c.providerError = true;
@@ -84,7 +94,7 @@ export async function aiResponse(client: OpenAI, params: OpenAI.Responses.Respon
         })._request_id, id: response.id, model: response.model, status: response.status, ...normalized, usage: response.usage,
         // Keep the original investigation output in the private usage receipt.
         // The selected text remains the only input to application parsing.
-        ...(selectFinal && Array.isArray(response.output) ? { raw_output: response.output } : {}),
+        ...(investigation && selectFinal && Array.isArray(response.output) ? { raw_output: response.output } : {}),
     };
     const latencyMs = performance.now() - started;
     try {
@@ -95,7 +105,7 @@ export async function aiResponse(client: OpenAI, params: OpenAI.Responses.Respon
         if (c.userId) await recordProviderMeasurement({
             operationId: c.op.id, callIndex, userId: c.userId, route, scope: c.telemetry,
             latencyMs, model: response.model, responseId: response.id, usage: response.usage,
-            outcome: response.status && response.status !== "completed" ? "incomplete" : "success",
+            outcome: normalized.output_invalid || (response.status && response.status !== "completed") ? "incomplete" : "success",
         });
     }
     return requireCompletedResponse(selectFinal ? { ...response, ...normalized } : response);

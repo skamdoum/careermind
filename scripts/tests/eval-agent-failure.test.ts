@@ -254,13 +254,47 @@ test("GPT-4.1 unphased output and legacy text-only receipts still work", async (
   assert.equal(calls, 1);
 });
 
-test("non-investigation routes keep their existing aggregate output semantics", async () => {
-  const sdk = new OpenAI({ apiKey: "offline", maxRetries: 0, fetch: async () => Response.json(luna) });
-  for (const route of ["compare", "strategy"] as const) {
-    const text = route === "strategy" ? { format: {
-      type: "json_schema", name: "synthetic_strategy", strict: true, schema: { type: "object" },
-    } } as const : undefined;
-    const response = await aiResponse(sdk, { model: "gpt-6-luna", input: "Synthetic", text }, route, true);
-    assert.equal(response.output_text.length, 6845);
-  }
+for (const route of ["analysis", "compare", "recommendation", "insights", "strategy"] as const) {
+  test(route + " selects one final JSON message, settles invalid responses and never redispatches on replay", async () => {
+    const format = { type: "json_schema", name: "synthetic", strict: true, schema: {
+      type: "object", additionalProperties: false, properties: { result: { type: "string" } }, required: ["result"],
+    } } as const;
+    const valid = '{"result":"ok"}';
+    for (const [output, expected] of [
+      [[luna.output[0], withFinalText(valid)], "ok"],
+      [[withFinalText(valid), withFinalText(valid)], "invalid"],
+      [[withFinalText('{"result":"a","result":"b"}')], "invalid"],
+      [[withFinalText('{}')], "invalid"],
+      [[withFinalText('{')], "invalid"],
+      [[luna.output[0]], "invalid"],
+      [[withFinalText(valid)], "incomplete"],
+    ] as const) {
+      let dispatched = 0;
+      const sdk = new OpenAI({ apiKey: "offline", maxRetries: 0, fetch: async () => {
+        dispatched++;
+        return Response.json({ ...luna, status: expected === "incomplete" ? "incomplete" : "completed", output });
+      } });
+      const steps: Record<string, any> = {};
+      const run = () => providerContext.run({
+        op: { id: "test", owner: "fixture", steps }, call: 0, upload: 0, providerError: false,
+        step: async (action, key, value) => { if (action === "response") steps[key] = value; },
+      }, () => aiResponse(sdk, { model: "gpt-6-luna", input: "Synthetic", text: { format } }, route));
+      for (let i = 0; i < 2; i++) {
+        if (expected === "ok") assert.equal((await run()).output_text, valid);
+        else await assert.rejects(run(), { code: expected === "incomplete" ? "AI_PROVIDER_INCOMPLETE" : "AI_PROVIDER_INVALID_OUTPUT" });
+      }
+      assert.equal(dispatched, 1);
+      assert.deepEqual(steps["response:0"].usage, luna.usage);
+      assert.equal(steps["response:0"].raw_output, undefined);
+    }
+  });
+}
+
+test("Phase 4 GI-01 stops at the unsupported intermediate upgrade, preserving the answer without retry", async () => {
+  const captured = require("./fixtures/gi01-phase4-provenance.json");
+  const outcome = await run(text(captured.followup));
+  assert.equal(calls, 2);
+  assert.equal(outcome.stop_reason, "harness_error");
+  assert.match(outcome.harness_errors.join("\n"), /AI_PROVIDER_INCONSISTENT_CONCLUSION/);
+  assert.deepEqual(outcome.trajectory.map((t: {role: string}) => t.role), ["assistant", "user"]);
 });

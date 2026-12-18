@@ -82,6 +82,11 @@ function reset() {
       return { data: structuredClone(data), error: null };
     };
     const q: any = {
+      contains: (key: string, value: Record<string, Record<string, unknown>>) => {
+        filters.push(row => Object.entries(value).every(([step, props]) =>
+          Object.entries(props).every(([k, v]) => row[key]?.[step]?.[k] === v)));
+        return q;
+      },
       select: (selected: string) => { columns = selected; return q; }, eq: (key: string, value: unknown) => { values[key] = value; filters.push(r => r[key] === value); return q; },
       in: (key: string, list: unknown[]) => { values[key] = list; filters.push(r => list.includes(r[key])); return q; },
       order: (key: string, options?: { ascending?: boolean }) => { sorts.push([key, options?.ascending !== false]); return q; },
@@ -422,4 +427,25 @@ test("saved investigation GET and server-to-client props omit private frozen sou
   visit(tree);assert.equal(clientBundles.length,1);
   assert.equal(JSON.stringify(clientBundles).includes("PRIVATE SYNTHETIC ORIGINAL"),false);
   assert.equal(JSON.stringify(db),before);assert.equal(calls,0);assert.equal(writes,0);
+});
+
+test("reload only offers a recovery action for a known failed response", async () => {
+  savedConversation();
+  db.gap_investigation_turns = db.gap_investigation_turns.filter(t => t.turn_index !== 4);
+  const operation = { user_id: "owner", route: "turn", state: "failed", call_pending: false,
+    lease_until: "2020-01-01", steps: {
+      "persist:user_turn": { id: "turn-3", investigation_id: "saved" },
+      "response:0": { status: "incomplete", raw_output: "private receipt" },
+    } };
+  db.ai_usage_operations = [operation];
+  const render = async () => renderToStaticMarkup(await DetailPage({ params: Promise.resolve({ id: "saved" }) }));
+  const html = await render();
+  assert.match(html, /Retry investigation/);
+  assert.doesNotMatch(html, /private receipt|Type your answer/);
+  operation.state = "uncertain";
+  assert.doesNotMatch(await render(), /Retry investigation|Resume investigation/);
+  operation.state = "running";
+  operation.lease_until = "2099-01-01";
+  assert.match(await render(), /still in progress/);
+  assert.equal(calls + writes, 0);
 });

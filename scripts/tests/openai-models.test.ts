@@ -1,3 +1,4 @@
+import { structuredResponse } from "./structured-response";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Only the SDK boundary is mocked; real request builders and structured-output helpers run. */
 import assert from "node:assert/strict";
 import Module, { createRequire } from "node:module";
@@ -13,6 +14,11 @@ delete process.env.OPENAI_GENERATION_MODEL;
 delete process.env.OPENAI_JUDGE_MODEL;
 let request: any;
 const output = { score: 4, necessary: true, grounded: true, rationale: "Synthetic fixture" };
+const assessment = {
+  grounding: [], matches: [], remaining_need: null, proposed_task: null, rationale: "Insufficient confirmed evidence.",
+  assessed_dimensions: { underlying_capability: "unknown", resume_evidence: "unknown", target_role_fit: "unknown" },
+  outcome: "INSUFFICIENT_EVIDENCE",
+};
 const original = (Module as any)._load;
 (Module as any)._load = function(name: string, ...args: unknown[]) {
   if (name === "server-only") return {};
@@ -25,6 +31,7 @@ const original = (Module as any)._load;
           { ...investigationFixture.output[1], phase: null },
         ] };
       }
+      if (params.text?.format?.name === "careermind_plan_recommendation") return structuredResponse(assessment);
       return { model: params.model, output_text: JSON.stringify(output), usage: { input_tokens: 10, output_tokens: 20 } };
     } };
   };
@@ -93,6 +100,8 @@ for (const [model, effort, expected] of [
   const result = await runAgentTurnFull({ ...input, model_override: model, reasoning_effort: effort }, { unmeteredEvaluation: true });
   assert.equal(request.model, model);
   assert.deepEqual(request.reasoning, expected ? { effort: expected } : undefined);
+  const suffix = "\nReturn the final structured JSON immediately. Keep field values concise. Do not emit commentary or extra whitespace.";
+  assert.equal(request.input[0].content[0].text.endsWith(suffix), model === "gpt-6-luna");
   assert.equal(request.max_output_tokens, 4096);
   assert.equal(request.text.format.type, "json_schema");
   assert.equal(request.text.format.strict, true);
@@ -103,7 +112,7 @@ for (const [model, effort, expected] of [
 });
 
 test("Luna plan assessment retains strict Zod output and bounds without temperature", async () => {
-  assert.deepEqual(await generatePlanAssessment(goldenCases[0].input, { unmeteredEvaluation: true }), output);
+  assert.deepEqual(await generatePlanAssessment(goldenCases[0].input, { unmeteredEvaluation: true }), assessment);
   assert.equal(request.model, "gpt-6-luna");
   assert.deepEqual(request.reasoning, { effort: "none" });
   assert.equal(Object.hasOwn(request, "temperature"), false);

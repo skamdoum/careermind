@@ -49,11 +49,15 @@ export function investigationOutputText(
     finalText = item.content.map(part => part.text).join("");
   }
 
-  if (!finalText) return;
+  return finalText && validStructuredText(finalText, schema) ? finalText : undefined;
+}
+
+export function validStructuredText(finalText: string, schema: Parameters<typeof z.fromJSONSchema>[0]): boolean {
   try {
     const parsed: unknown = JSON.parse(finalText);
-    if (hasUnambiguousKeys(finalText) && z.fromJSONSchema(schema).safeParse(parsed).success) return finalText;
+    return hasUnambiguousKeys(finalText) && z.fromJSONSchema(schema).safeParse(parsed).success;
   } catch {
     // The caller settles the provider receipt before surfacing the error.
+    return false;
   }
 }

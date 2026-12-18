@@ -21,7 +21,7 @@ export async function GET(
 
     if (userError || !user) {
       return NextResponse.json(
-        { success: false, error: userError?.message || "Unauthorized" },
+        { success: false, error: "Please sign in to continue." },
         { status: 401 }
       );
     }
@@ -39,10 +39,8 @@ export async function GET(
       return NextResponse.json({ success: false, error: INITIALIZATION_ERROR }, { status: 409 });
     }
     return NextResponse.json({ success: true, data: publicInvestigationBundle(bundle) }, { headers: { "Cache-Control": "private, no-store" } });
-  } catch (err: unknown) {
-    const msg =
-      err instanceof Error ? err.message : "Failed to load investigation";
-    console.error("[gap-investigations] GET error:", err);
+  } catch {
+    const msg = "Could not load the investigation. Please reload to try again.";
     return NextResponse.json(
       { success: false, error: msg },
       { status: 500 }

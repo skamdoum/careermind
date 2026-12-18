@@ -1,3 +1,4 @@
+import { structuredResponse } from "./structured-response";
 import { usageStoreDouble } from "./usage-store-double";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Doubles replace network boundaries only; the production route and helpers run unchanged. */
 import assert from "node:assert/strict";
@@ -31,7 +32,7 @@ const load = (Module as any)._load;
     responses = { create: async (input: any) => {
       generations.push(input);
       if (providerFailure) throw new Error("secret provider detail");
-      return { output_text: JSON.stringify({ company_name: `Company ${generations.length}`, core_verdict: "Borderline", reasoning: "Existing reasoning", score: generations.length }) };
+      return structuredResponse({ company_name: `Company ${generations.length}`, core_verdict: "Borderline", reasoning: "Existing reasoning", score: generations.length });
     } };
   };
   return load.call(this, name, ...args);

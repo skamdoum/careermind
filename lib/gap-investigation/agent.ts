@@ -1,4 +1,5 @@
 import { GENERATION_MODEL, responseModelSettings, type ReasoningEffort } from "../openai/models";
+import { assertResumeEvidence } from "./resume-evidence";
 import { frozenResumeText } from "@/lib/resumes/source";
 import { aiResponse, aiFile, AIUsageError } from "@/lib/ai-usage/provider";
 import OpenAI from "openai";
@@ -229,7 +230,7 @@ GOVERNING PRINCIPLE: DECISION SUFFICIENCY, NOT EXHAUSTIVE EVIDENCE
 Your job is to reach the CORRECT CLASSIFICATION with the FEWEST, HIGHEST-INFORMATION-VALUE QUESTIONS. It is NOT to maximize evidence per dimension.
 
 Before asking another question, you MUST explicitly determine:
-"Could the plausible answers to this question materially change underlying_capability, resume_evidence, target_role_fit, or residual_gap?"
+"Could the plausible answers to this question materially change underlying_capability, target_role_fit, or residual_gap, or point to overlooked evidence in the original resume?"
 
 - If YES, and the question targets a specific unresolved material uncertainty you can name, ask it (one focused question, one turn).
 - If NO, stop and conclude. A richer version of evidence already in-hand on the same dimension (another data point, a later outcome, a communication/recognition anecdote, a stronger metric) is NOT grounds to continue.
@@ -258,6 +259,9 @@ The PRIOR DIMENSION COVERAGE block in the user input shows what you marked on th
 ================================================================
 DECISION STATE (MANDATORY EVERY TURN)
 ================================================================
+
+Every turn, including kickoff, assess resume_evidence first with the transcript, edits, inferences and analyzer claims excluded. A user can point to a passage but cannot add facts to the document. Attribute newly reported ownership, decisions and results to the user only; use them for capability and fit against the target requirements. Never promote supporting language just because an answer clarifies it.
+For any resume upgrade include a resume candidate_evidence item with origin_user_turn_index -1 and one verbatim passage in resume_excerpt, without added quotation marks. Explain in the claim what that passage itself establishes. Require direct evidence for demonstrates, supporting or direct for partial. For attached files quote relevant passages individually at kickoff and reuse the exact kickoff excerpt with sufficient evidence level already recorded at kickoff for reassessment. Without that support retain the prior resume assessment. At stop, match the decision_state axes and describe only the remaining deficiency in residual_gap.
 
 Every turn you MUST populate decision_state:
 
@@ -658,7 +662,7 @@ function renderPriorDecisionStateBlock(
   if (!state) {
     return "PRIOR DECISION STATE (none — this is the kickoff turn or no prior decision_state was recorded)";
   }
-  return `PRIOR DECISION STATE (from your previous turn — carry this forward unless the user's latest answer changed one of the three axes; the material-change test must be run against THIS state):
+  return `PRIOR DECISION STATE (from your previous turn — carry this forward unless new evidence changes capability or fit, or the original resume itself supports reassessment; the material-change test must be run against THIS state):
   current_conclusion:
     underlying_capability: ${state.current_conclusion.underlying_capability}
     resume_evidence:       ${state.current_conclusion.resume_evidence}
@@ -736,7 +740,11 @@ function agentInput(input:AgentTurnInput):OpenAI.Responses.ResponseInput {
     text: buildUserInputText(input),
   });
 
-  return [{role:"system",content:[{type:"input_text",text:SYSTEM_PROMPT}]},{role:"user",content:userContent}];
+  const model = input.model_override ?? AGENT_MODEL_NAME;
+  const system = model === "gpt-6-luna"
+    ? SYSTEM_PROMPT + "\nReturn the final structured JSON immediately. Keep field values concise. Do not emit commentary or extra whitespace."
+    : SYSTEM_PROMPT;
+  return [{role:"system",content:[{type:"input_text",text:system}]},{role:"user",content:userContent}];
 }
 export function assertAgentInputSize(input:AgentTurnInput){
   if(Buffer.byteLength(JSON.stringify(agentInput(input)),"utf8")>512*1024)throw new AIUsageError(413,"AI_CONTEXT_TOO_LARGE");
@@ -762,6 +770,9 @@ export async function runAgentTurnFull(
 
   const raw = response.output_text;
   const output = JSON.parse(raw) as AgentTurnOutput;
+
+  assertResumeEvidence(output, input.prior_decision_state, input.transcript,
+    frozenResumeText(input.context, input.openai_resume_file_id));
 
   const u = (response as { usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number } }).usage;
   const usage: AgentTurnUsage = {

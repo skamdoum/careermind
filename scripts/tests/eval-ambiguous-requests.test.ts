@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import {
-  EvaluationRequestJournal, evaluationResponseReservation, trackedEvaluationFetch,
+  EvaluationRequestJournal, evaluationResponseReservation, PHASE4A_REVALIDATION, trackedEvaluationFetch,
 } from "../eval/ambiguous-requests";
 
 const url = "https://api.openai.com/v1/responses";
@@ -90,6 +90,33 @@ test("opt-in recovery still blocks every new ambiguous request across report res
     return known();
   })(url, secondOptions), /Unresolved/);
   assert.equal(calls, 0);
+});
+
+test("HTTP 500 retains the hold across fresh approvals until exact provider reconciliation", async t => {
+  const { journal, root, incident } = make(t);
+  const original = { ...plan, preserveLegacyHold: true as const };
+  let calls = 0;
+  await assert.rejects(trackedEvaluationFetch(journal, original, async () => {
+    calls++;
+    return new Response("synthetic failure", { status: 500, headers: { "x-request-id": "req_failed" } });
+  })(url, options), /unconfirmed/);
+  const reopened = new EvaluationRequestJournal(root);
+  const pending = reopened.unresolved()[1];
+  assert.equal(pending.trace?.httpStatus, 500);
+  assert.equal(pending.trace?.providerRequestId, "req_failed");
+  assert.equal(pending.trace?.responseId, undefined);
+  const fresh = trackedEvaluationFetch(reopened, {
+    ...secondPlan, approvalId: "fresh-approval", preserveLegacyHold: true,
+  }, async () => { calls++; return known(); });
+  await assert.rejects(fresh(url, secondOptions), /Unresolved/);
+  assert.equal(calls, 1);
+  reopened.reconcile(pending.attemptId, {
+    fingerprint: pending.fingerprint, clientRequestId: pending.clientRequestId,
+    disposition: "provider_confirmed_no_charge", actualNanoUsd: 0,
+    evidence: "synthetic-confirmation-for-req_failed", reviewer: "test reviewer",
+  });
+  assert.equal((await fresh(url, secondOptions)).status, 200);
+  assert.deepEqual(reopened.unresolved(), [incident]);
 });
 
 test("Sol medium and fixed Mini use their own reasoning, output, and pricing constraints", async t => {
@@ -267,3 +294,51 @@ test("provider response evidence is only usable for one attempted request", asyn
   assert.equal(journal.unresolved()[0].attemptId, secondPlan.attemptId);
   assert.equal(journal.unresolved()[0].trace?.responseId, "resp_synthetic");
 });
+
+const v2 = {
+  ...plan, approvalId: PHASE4A_REVALIDATION, attemptId: PHASE4A_REVALIDATION + ":0:GI-01:0",
+  approvedCeilingNanoUsd: 500_000_000, deadlineMs: 60_000, preserveLegacyHold: true as const,
+};
+
+test("Phase 4A exception cannot be used without the reviewed history", t => {
+  const { journal } = make(t);
+  assert.throws(() => journal.reserve({ ...v2, holdNanoUsd: 1 }), /history/);
+});
+
+// The private receipts never become source fixtures. Only the disposable copy is mutated.
+const privateLedger = join(process.cwd(), "scripts/eval/reports/.request-accounting/journal.json");
+test("Phase 4A counts both holds, prior receipts and new spend, and stops at the next ambiguity",
+  { skip: !existsSync(privateLedger) }, async t => {
+    const { journal, root } = make(t);
+    const rows = JSON.parse(readFileSync(privateLedger, "utf8")).attempts.filter(
+      (row: {attemptId: string; approvalId: string}) =>
+        row.attemptId === "pr17-phase1-quality-gi03-luna-repeat1-followup" || row.approvalId === "pr17-phase4a-luna-v1");
+    const seed = () => writeFileSync(journal.file, JSON.stringify({ version: 1, attempts: rows }), { mode: 0o600 });
+    seed();
+    const history = journal.phase4aPreflight();
+    const reserve = { ...v2, holdNanoUsd: 1 };
+    assert.throws(() => journal.reserve({ ...reserve, approvalId: "different" }), /Unresolved/);
+    assert.throws(() => journal.reserve({ ...reserve, attemptId: v2.attemptId.replace("GI-01", "GI-02") }), /Outside/);
+    assert.throws(() => journal.reserve({ ...reserve, approvedCeilingNanoUsd: 500_000_001 }), /Outside/);
+    for (const row of history) {
+      assert.throws(() => journal.reserve({ ...reserve, fingerprint: row.fingerprint }), /redispatched/);
+    }
+    rows[3].holdNanoUsd--;
+    seed();
+    assert.throws(() => journal.reserve(reserve), /history/);
+    rows[3].holdNanoUsd++;
+    seed();
+    await trackedEvaluationFetch(journal, v2, async () => known())(url, options);
+    assert.throws(() => journal.phase4aPreflight(), /already started/);
+    assert.throws(() => journal.reserve(reserve), /already dispatched/);
+    const next = { ...reserve, attemptId: PHASE4A_REVALIDATION + ":0:GI-01:1" };
+    assert.throws(() => journal.reserve(next), /body was already dispatched/);
+    const remaining = 461_361_125 - evaluationResponseReservation("gpt-6-luna", 100, 20);
+    const fresh = { ...next, fingerprint: secondPlan.fingerprint };
+    assert.throws(() => journal.reserve({ ...fresh, holdNanoUsd: remaining + 1 }), /remaining/);
+    journal.reserve({ ...fresh, holdNanoUsd: remaining });
+    const restarted = new EvaluationRequestJournal(root);
+    assert.equal(restarted.unresolved().length, 3);
+    assert.deepEqual(restarted.unresolved().slice(0, 2), history.filter(row => !row.settlement));
+    assert.throws(() => restarted.reserve({ ...reserve, attemptId: PHASE4A_REVALIDATION + ":1:GI-01:0" }), /Unresolved/);
+  });

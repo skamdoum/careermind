@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type OpenAI from "openai";
 import { isMeteredModel } from "../openai/models";
+import { investigationOutputText } from "../openai/investigation-output";
 import { recordProviderMeasurement, type TelemetryScope } from "./telemetry";
 export type Route = "analysis" | "compare" | "kickoff" | "turn" | "recommendation" | "insights" | "strategy";
 export type Operation = {
@@ -22,10 +23,12 @@ const outputCaps: Record<Route, number> = { analysis: 8192, compare: 1536, kicko
 export class AIUsageError extends Error {
     constructor(public status: number, public code: string, public retryAfter = 0) { super(code); }
 }
-function requireCompletedResponse(response: OpenAI.Responses.Response) {
+function requireCompletedResponse(response: OpenAI.Responses.Response & { output_invalid?: true }) {
     // Older saved receipts predate the status field.
     if (response.status !== undefined && response.status !== "completed")
         throw new AIUsageError(502, "AI_PROVIDER_INCOMPLETE");
+    if (response.output_invalid)
+        throw new AIUsageError(502, "AI_PROVIDER_INVALID_OUTPUT");
     return response;
 }
 export async function aiResponse(client: OpenAI, params: OpenAI.Responses.ResponseCreateParamsNonStreaming, route: Route, unmeteredEvaluation = false) {
@@ -35,8 +38,18 @@ export async function aiResponse(client: OpenAI, params: OpenAI.Responses.Respon
     // Standalone evaluation scripts remain outside application accounting.
     if (!c && !unmeteredEvaluation)
         throw new AIUsageError(503, "AI_OPERATION_REQUIRED");
-    if (!c)
-        return client.responses.create({ ...params, max_output_tokens: outputCaps[route] }, { maxRetries: 0, timeout: 60000 });
+    const format = params.text?.format;
+    const selectFinal = (route === "kickoff" || route === "turn") && format?.type === "json_schema" && format.strict ? format : undefined;
+    const normalize = (response: OpenAI.Responses.Response): { output_text: string; output_invalid?: true } => {
+        if (!selectFinal)
+            return { output_text: response.output_text };
+        const text = investigationOutputText(response, selectFinal.schema);
+        return text === undefined ? { output_text: "", output_invalid: true } : { output_text: text };
+    };
+    if (!c) {
+        const response = await client.responses.create({ ...params, max_output_tokens: outputCaps[route] }, { maxRetries: 0, timeout: 60000 });
+        return selectFinal ? requireCompletedResponse({ ...response, ...normalize(response) }) : response;
+    }
     const callIndex = c.call;
     const key = `response:${c.call++}`;
     if (Object.hasOwn(c.op.steps, key))
@@ -65,9 +78,14 @@ export async function aiResponse(client: OpenAI, params: OpenAI.Responses.Respon
         }
         throw error;
     } // Network errors, timeouts and server errors remain ambiguous, not refunds.
+    const normalized = normalize(response);
     const saved = { request_id: (response as OpenAI.Responses.Response & {
             _request_id?: string;
-        })._request_id, id: response.id, model: response.model, status: response.status, output_text: response.output_text, usage: response.usage };
+        })._request_id, id: response.id, model: response.model, status: response.status, ...normalized, usage: response.usage,
+        // Keep the original investigation output in the private usage receipt.
+        // The selected text remains the only input to application parsing.
+        ...(selectFinal && Array.isArray(response.output) ? { raw_output: response.output } : {}),
+    };
     const latencyMs = performance.now() - started;
     try {
         await c.step("response", key, saved);
@@ -80,7 +98,7 @@ export async function aiResponse(client: OpenAI, params: OpenAI.Responses.Respon
             outcome: response.status && response.status !== "completed" ? "incomplete" : "success",
         });
     }
-    return requireCompletedResponse(response);
+    return requireCompletedResponse(selectFinal ? { ...response, ...normalized } : response);
 }
 export async function aiFile(client: OpenAI, file: File) {
     if (file.size > 5 * 1024 * 1024)

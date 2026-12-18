@@ -155,6 +155,9 @@ const meta: any = { id: R, user_id: A, career_profile_id: P, file_path: `${A}/12
 let fixtureRows: Record<string, any[]> = {};
 let localRecords = false, failPersistenceOnce = "";
 let providerOutput: unknown = null;
+const investigationOutput = JSON.parse(
+    JSON.parse(readFileSync('scripts/tests/fixtures/luna-gi01-completed.json', 'utf8')).output[1].content[0].text,
+);
 function fixtureQuery(table: string) {
     const filters: Array<(row: any) => boolean> = [];
     let range = [0, Infinity];
@@ -191,7 +194,12 @@ const originalLoad = (Module as any)._load;
                     providerCalls++;
                     if (providerFailure)
                         throw Error('Synthetic provider timeout');
-                    return { id: 'resp-fixture', model: input.model, usage: { input_tokens: 20, output_tokens: 30 }, output_text: JSON.stringify(providerOutput ?? { company_name: 'Synthetic', core_verdict: 'Borderline', reasoning: 'Synthetic', score: 3 }) };
+                    const text = JSON.stringify(providerOutput ?? { company_name: 'Synthetic', core_verdict: 'Borderline', reasoning: 'Synthetic', score: 3 });
+                    return {
+                        id: 'resp-fixture', model: input.model, status: 'completed',
+                        output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text }] }],
+                        usage: { input_tokens: 20, output_tokens: 30 }, output_text: text,
+                    };
                 } };
         };
     return originalLoad.call(this, name, ...rest);
@@ -345,7 +353,7 @@ test('real investigation retry restores its saved user answer and provider outpu
     localRecords = true;
     const aid = randomUUID(), gid = randomUUID(), iid = randomUUID(), tid = randomUUID();
     sql(`insert into public.analyses(id,user_id,career_profile_id,analysis_type,status,raw_json)values('${aid}','${A}','${P}','initial_onboarding','completed','{}');insert into public.gaps(id,analysis_id,user_id,gap_title,gap_description,priority)values('${gid}','${aid}','${A}','Synthetic','Synthetic',1);insert into public.gap_investigations(id,user_id,career_profile_id,seed_gap_id,seed_analysis_id,context_snapshot)values('${iid}','${A}','${P}','${gid}','${aid}','{"gap":{"gap_title":"Scope"},"target":{"role":"PM","level":"Senior"},"analysis":{"id":"${aid}","related_signals":[]},"resume":{"id":null}}');insert into public.gap_investigation_turns(id,investigation_id,user_id,role,content,turn_index)values('${tid}','${iid}','${A}','assistant','Synthetic kickoff',0);`);
-    providerOutput = { action: 'ask_question', next_question: 'Synthetic follow-up?', candidate_evidence: [] };
+    providerOutput = { ...investigationOutput, next_question: 'Synthetic follow-up?', candidate_evidence: [] };
     failPersistenceOnce = 'assistant_turn';
     const request = () => postBody({ content: 'Synthetic answer', parent_turn_id: tid });
     const params = { params: Promise.resolve({ id: iid }) };
@@ -493,7 +501,7 @@ test('real text kickoff and follow-up freeze original source, sanitize responses
     const aid=randomUUID(),gid=randomUUID(),originalText='PRIVATE ORIGINAL SYNTHETIC RESUME';
     const raw={signals:[],[RESUME_SOURCE_KEY]:textSource(originalText)};
     sql(`insert into public.analyses(id,user_id,career_profile_id,analysis_type,status,raw_json)values('${aid}','${A}','${P}','initial_onboarding','completed',${quote(raw)});insert into public.gaps(id,analysis_id,user_id,gap_title,gap_description,priority)values('${gid}','${aid}','${A}','Synthetic scope','Synthetic',1);`);
-    providerOutput={action:'ask_question',next_question:'Synthetic question?',candidate_evidence:[]};
+    providerOutput={...investigationOutput,next_question:'Synthetic question?',candidate_evidence:[]};
     const first=await kickoff(postBody({gap_id:gid}));assert.equal(first.status,200,JSON.stringify(await first.clone().json()));
     const firstBody=await first.json(),iid=firstBody.data.investigation_id;
     assert.equal(sql(`select context_snapshot#>>'{resume,source,text}' from public.gap_investigations where id='${iid}'`),originalText);
@@ -596,6 +604,87 @@ test('source retention audit: owner direct reads, cross-owner denial, deletion c
     assert.equal(sql(`select (state='uncertain' and steps#>>'{turnContext,investigation,context_snapshot,resume,source,kind}'='text') from public.ai_usage_operations where id='${op.id}'`),'t');
     sql(`set role authenticated;set request.jwt.claim.sub='${user}';select steps from public.ai_usage_operations where id='${op.id}'`,false);
 });
+test('provider adapter refuses unguarded application generation or uploads', async () => {
+    const fake: any = { responses: { create: async () => { throw Error('Unexpected provider call'); } }, files: { create: async () => { throw Error('Unexpected upload'); } } };
+    await assert.rejects(aiResponse(fake, { model: 'gpt-4.1', input: 'Synthetic' }, 'analysis'), (error: any) => error.code === 'AI_OPERATION_REQUIRED');
+    await assert.rejects(aiFile(fake, new File(['Synthetic'], 'synthetic.txt')), (error: any) => error.code === 'AI_OPERATION_REQUIRED');
+});
+
+function archivedLunaConclusion() {
+    return JSON.parse(readFileSync('scripts/tests/fixtures/gi01-phase1-conclusions.json', 'utf8')).pairedGI01['gpt-6-luna'];
+}
+
+test('inconsistent kickoff conclusion is settled once and never saves an assistant turn', async () => {
+    reset();
+    routeFixtures();
+    localRecords = true;
+    const aid = randomUUID(), gid = randomUUID();
+    const source = { signals: [], [RESUME_SOURCE_KEY]: textSource('Synthetic original resume') };
+    sql(`insert into public.analyses(id,user_id,career_profile_id,analysis_type,status,raw_json)values('${aid}','${A}','${P}','initial_onboarding','completed',${quote(source)});insert into public.gaps(id,analysis_id,user_id,gap_title,gap_description,priority)values('${gid}','${aid}','${A}','Synthetic scope','Synthetic',1);`);
+    const original = archivedLunaConclusion();
+    providerOutput = original;
+
+    const response = await kickoff(postBody({ gap_id: gid }));
+    assert.equal(response.status, 502, JSON.stringify(await response.clone().json()));
+    const body = await response.json();
+    assert.equal(body.data.code, 'AI_PROVIDER_INCONSISTENT_CONCLUSION');
+    assert.equal(sql(`select status from public.gap_investigations where seed_gap_id='${gid}'`), 'active');
+    assert.equal(sql(`select count(*) from public.gap_investigation_turns where investigation_id=(select id from public.gap_investigations where seed_gap_id='${gid}')`), '0');
+    assert.deepEqual(JSON.parse(sql("select steps #>> '{response:0,output_text}' from public.ai_usage_operations where route='kickoff'")), original);
+    assert.deepEqual(JSON.parse(sql("select steps #>> '{response:0,raw_output,0,content,0,text}' from public.ai_usage_operations where route='kickoff'")), original);
+    assert.deepEqual(await (await kickoff(postBody({ gap_id: gid }))).json(), body);
+    assert.equal(providerCalls, 1);
+    assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), '0');
+    assert.ok(Number(sql("select spent from public.ai_usage_buckets where category='budget'")) > 0);
+    localRecords = false;
+});
+
+for (const mode of ['direct', 'decision gate', 'turn safety cap'] as const) {
+    test(`inconsistent follow-up is rejected before assistant persistence after ${mode}`, async () => {
+        reset();
+        routeFixtures();
+        localRecords = true;
+        const aid = randomUUID(), gid = randomUUID(), iid = randomUUID(), parentId = randomUUID();
+        const previousAnswers = mode === 'turn safety cap' ? 11 : 0;
+        const context = {
+            gap: {gap_title: 'Scope'}, target: {role: 'PM', level: 'Senior'},
+            analysis: {id: aid, related_signals: []}, resume: {id: null},
+        };
+        sql(`insert into public.analyses(id,user_id,career_profile_id,analysis_type,status,raw_json)values('${aid}','${A}','${P}','initial_onboarding','completed','{}');insert into public.gaps(id,analysis_id,user_id,gap_title,gap_description,priority)values('${gid}','${aid}','${A}','Synthetic','Synthetic',1);insert into public.gap_investigations(id,user_id,career_profile_id,seed_gap_id,seed_analysis_id,context_snapshot)values('${iid}','${A}','${P}','${gid}','${aid}',${quote(context)});`);
+        if (previousAnswers > 0) {
+            sql(`insert into public.gap_investigation_turns(investigation_id,user_id,role,content,turn_index)
+                 select '${iid}','${A}',case when i%2=0 then 'assistant' else 'user' end, 'Synthetic earlier turn', i
+                 from generate_series(0,${previousAnswers * 2 - 1}) as i;`);
+        }
+        sql(`insert into public.gap_investigation_turns(id,investigation_id,user_id,role,content,turn_index)values('${parentId}','${iid}','${A}','assistant','Synthetic preceding question',${previousAnswers * 2});`);
+
+        const original = archivedLunaConclusion();
+        if (mode !== 'direct') {
+            original.action = 'ask_question';
+            original.next_question = 'Synthetic inappropriate follow-up?';
+            original.decision_state.would_next_question_change_conclusion = mode === 'turn safety cap';
+        }
+        providerOutput = original;
+
+        const request = () => postBody({ content: 'Synthetic answer', parent_turn_id: parentId });
+        const params = { params: Promise.resolve({ id: iid }) };
+        const response = await turn(request(), params);
+        assert.equal(response.status, 502, JSON.stringify(await response.clone().json()));
+        const body = await response.json();
+        assert.equal(body.data.code, 'AI_PROVIDER_INCONSISTENT_CONCLUSION');
+        assert.equal(sql(`select count(*) from public.gap_investigation_turns where investigation_id='${iid}' and role='assistant'`), String(previousAnswers + 1));
+        assert.equal(sql(`select status from public.gap_investigations where id='${iid}'`), 'active');
+        assert.deepEqual(JSON.parse(sql("select steps #>> '{response:0,output_text}' from public.ai_usage_operations where route='turn'")), original);
+        assert.deepEqual(JSON.parse(sql("select steps #>> '{response:0,raw_output,0,content,0,text}' from public.ai_usage_operations where route='turn'")), original);
+        assert.deepEqual(await (await turn(request(), params)).json(), body);
+        assert.equal(providerCalls, 1);
+        assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), '0');
+        assert.ok(Number(sql("select spent from public.ai_usage_buckets where category='budget'")) > 0);
+        localRecords = false;
+    });
+}
+
+// Run last because this revokes the usage RPC grants for the disposable database.
 test('operational rollback pauses AI and preserves uncertain holds, receipts and private permissions', () => {
     reset();
     const key = randomUUID();
@@ -614,9 +703,4 @@ test('operational rollback pauses AI and preserves uncertain holds, receipts and
     assert.equal(sql('select count(*) from public.ai_usage_operations'), '2');
     assert.equal(sql("select count(*) from public.ai_usage_operations where steps ? 'response:0'"), '1');
     sql('set role authenticated;select * from public.ai_usage_operations', false);
-});
-test('provider adapter refuses unguarded application generation or uploads', async () => {
-    const fake: any = { responses: { create: async () => { throw Error('Unexpected provider call'); } }, files: { create: async () => { throw Error('Unexpected upload'); } } };
-    await assert.rejects(aiResponse(fake, { model: 'gpt-4.1', input: 'Synthetic' }, 'analysis'), (error: any) => error.code === 'AI_OPERATION_REQUIRED');
-    await assert.rejects(aiFile(fake, new File(['Synthetic'], 'synthetic.txt')), (error: any) => error.code === 'AI_OPERATION_REQUIRED');
 });

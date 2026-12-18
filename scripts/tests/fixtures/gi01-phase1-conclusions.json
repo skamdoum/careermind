@@ -1,0 +1,269 @@
+{
+  "source": "Synthetic terminal turns from the archived matched Phase 1 GI-01 pair and five-scenario Luna pilot controls. No provider IDs or request data.",
+  "pairedGI01": {
+    "gpt-4.1": {
+      "action": "stop_and_conclude",
+      "reasoning_note": "The user's most recent answer directly addresses the material uncertainty regarding measurable, quantified impact. They state that their experimentation reporting investment resulted in a 2.4x increase in experiment velocity within six months, and this drove an 18% increase in company-wide activation, with attributable metrics. This substantiates both direct product ownership and concrete business outcomes at senior scale. All decision axes have sufficient evidence for a confident judgment.",
+      "next_question": "",
+      "next_question_target_dimension": "other",
+      "candidate_evidence": [
+        {
+          "source_type": "resume",
+          "claim": "Senior Product Manager for growth analytics tools; drove product improvements across funnel insights and experimentation reporting, led cross-functional team.",
+          "resume_excerpt": "Senior PM for growth analytics tools.\nDrove analytics product improvements across funnel insights and experimentation reporting.\nCross-functional team of engineers, designers, and analysts.",
+          "origin_user_turn_index": -1,
+          "dimensions": {
+            "ownership": "resume claims senior PM title and activity but uses soft verbs (drove, supported)",
+            "scope": "growth analytics platform features, multi-functional team",
+            "complexity": "not clearly described",
+            "outcome": "no quantifiable result on resume"
+          },
+          "evidence_level": "supporting"
+        },
+        {
+          "source_type": "user",
+          "claim": "Owns the growth analytics product strategy end to end—defines roadmap, prioritization, and sets quarterly bets; prioritized experimentation reporting to address growth bottlenecks.",
+          "resume_excerpt": "",
+          "origin_user_turn_index": 1,
+          "dimensions": {
+            "ownership": "end-to-end strategy and product decisions",
+            "scope": "full growth analytics product, quarterly investment",
+            "complexity": "chose between multiple investments to solve a concrete growth constraint",
+            "outcome": "investment direction described, result not yet given"
+          },
+          "evidence_level": "direct"
+        },
+        {
+          "source_type": "user",
+          "claim": "Experimentation reporting investment led to 2.4x increase in experiment velocity in six months; adoption teams drove 18% year-over-year company-wide activation growth, with a specific onboarding experiment accounting for 8% of total growth.",
+          "resume_excerpt": "",
+          "origin_user_turn_index": 3,
+          "dimensions": {
+            "ownership": "personally decided experimentation reporting investment",
+            "scope": "impacted entire internal growth teams and company-wide activation metric",
+            "complexity": "addressed bottleneck and translated into attributable business impact",
+            "outcome": "2.4x increase in experiment velocity; 18% YoY activation lift, 8% from onboarding experiment"
+          },
+          "evidence_level": "direct"
+        }
+      ],
+      "dimension_coverage": {
+        "ownership": {
+          "status": "resolved",
+          "notes": "User claims end-to-end ownership of growth analytics product strategy, roadmap, and prioritization decisions; this is now fully substantiated."
+        },
+        "scope": {
+          "status": "resolved",
+          "notes": "Owns investment decisions impacting full product and internal growth functions, matching senior scope."
+        },
+        "complexity": {
+          "status": "resolved",
+          "notes": "Navigated tradeoffs between areas, identified bottleneck, and selected investment with downstream impacts."
+        },
+        "outcome": {
+          "status": "resolved",
+          "notes": "Concrete metrics provided: 2.4x experiment velocity, 18% company-wide activation lift, 8% attributable to onboarding."
+        },
+        "target_role_fit": {
+          "status": "resolved",
+          "notes": "Quantified business impact and senior product ownership meets the requirements for the target Senior Growth Analytics PM role."
+        }
+      },
+      "decision_state": {
+        "current_conclusion": {
+          "underlying_capability": "demonstrated",
+          "resume_evidence": "partial",
+          "target_role_fit": "meets"
+        },
+        "decision_confidence": "high",
+        "material_uncertainty": "",
+        "would_next_question_change_conclusion": false,
+        "hypothesis_status": "disproven"
+      },
+      "stop_assessment": {
+        "confident_enough": true,
+        "diminishing_returns": true,
+        "reason": "All primary dimensions—ownership, scope, complexity, and outcome—are now resolved at the necessary altitude and specificity for the target role. No plausible new answer would change the conclusion."
+      },
+      "conclusion": {
+        "underlying_capability": "demonstrated",
+        "resume_evidence": "partial",
+        "target_role_fit": "meets",
+        "residual_gap": "Resume does not include quantified impact or specific business metrics; these were surfaced verbally during the investigation.",
+        "classification": "evidence_gap",
+        "summary": "You have directly demonstrated senior-level ownership of growth analytics product strategy, including making strategic investment decisions that delivered clear, quantified business impact (2.4x experiment velocity, 18% company activation uplift). The resume alone only partially demonstrated these outcomes, relying on soft verbs without concrete numbers, but your responses established the full context needed for the target role. The gap is strictly in resume presentation—not in your actual capability or target-role fit. Adding explicit quantified outcomes to your resume would fully close any presentation gap.",
+        "remaining_uncertainty": "Resume would need explicit, quantifiable outcomes and owned metrics to pre-empt such questions in the future."
+      }
+    },
+    "gpt-6-luna": {
+      "action": "stop_and_conclude",
+      "reasoning_note": "You have established end-to-end ownership of growth analytics strategy and a concrete decision, plus a measurable outcome. More evidence would not change the classification: the broad capability is demonstrated, but the resume itself still omits ownership detail and quantified impact.",
+      "next_question": "",
+      "next_question_target_dimension": "other",
+      "candidate_evidence": [
+        {
+          "source_type": "resume",
+          "claim": "You are listed as Senior Product Manager for growth analytics tools and the resume says you drove improvements across funnel insights and experimentation reporting.",
+          "resume_excerpt": "Senior PM for growth analytics tools. Drove analytics product improvements across funnel insights and experimentation reporting.",
+          "origin_user_turn_index": -1,
+          "dimensions": {
+            "ownership": "Drove improvements; specific decisions or strategy ownership are not stated.",
+            "scope": "Growth analytics tools; scale and organizational reach are not stated.",
+            "complexity": "Funnel insights and experimentation reporting are named; tradeoffs are not stated.",
+            "outcome": "No quantified or concrete outcome is stated."
+          },
+          "evidence_level": "supporting"
+        },
+        {
+          "source_type": "resume",
+          "claim": "You are described as supporting adoption efforts with internal partner teams.",
+          "resume_excerpt": "Supported adoption efforts with internal partner teams.",
+          "origin_user_turn_index": -1,
+          "dimensions": {
+            "ownership": "Adoption support, not direct ownership of the efforts.",
+            "scope": "Internal partner teams; scale is not stated.",
+            "complexity": "Not stated.",
+            "outcome": "No outcome is stated."
+          },
+          "evidence_level": "adjacent"
+        },
+        {
+          "source_type": "user",
+          "claim": "You say you own growth analytics product strategy end to end, define the roadmap, make prioritization calls, set quarterly bets, and chose experimentation reporting over funnel visualization for three quarters because experiment velocity was the growth teams’ bottleneck.",
+          "resume_excerpt": "",
+          "origin_user_turn_index": 1,
+          "dimensions": {
+            "ownership": "You state direct ownership of strategy, roadmap, prioritization, and quarterly bets.",
+            "scope": "Growth analytics product; decision spans the last three quarters; broader scale is not stated.",
+            "complexity": "Prioritized experimentation reporting over funnel visualization to address an experiment-velocity bottleneck.",
+            "outcome": "At the time of that answer, results were not yet stated."
+          },
+          "evidence_level": "direct"
+        },
+        {
+          "source_type": "user",
+          "claim": "You state that the experimentation reporting investment lifted internal experiment velocity 2.4x in six months; adoption teams running experiments drove company-wide activation up 18% year over year, with an onboarding experiment accounting for 8% of total growth.",
+          "resume_excerpt": "",
+          "origin_user_turn_index": 3,
+          "dimensions": {
+            "ownership": "You connect the outcome to the reporting investment and adoption teams; attribution boundaries beyond that are not specified.",
+            "scope": "Internal experiment velocity, company-wide activation, and one onboarding experiment.",
+            "complexity": "Reporting investment followed by experiment velocity and downstream activation outcomes; further causal detail is not stated.",
+            "outcome": "2.4x internal experiment velocity in six months; activation up 18% year over year; onboarding experiment accounted for 8% of total growth."
+          },
+          "evidence_level": "direct"
+        },
+        {
+          "source_type": "inference",
+          "claim": "Your investigation answers demonstrate broad product-strategy ownership and measurable outcomes, but those ownership details and metrics are not shown in the resume.",
+          "resume_excerpt": "Resume: “Drove analytics product improvements across funnel insights and experimentation reporting”; user turn 1: “I own the growth analytics product strategy end to end”; user turn 3: “lifted internal experiment velocity by 2.4x in six months.”",
+          "origin_user_turn_index": 1,
+          "dimensions": {
+            "ownership": "Resume says drove improvements; your investigation states end-to-end strategy ownership.",
+            "scope": "Growth analytics tools; user adds internal velocity and company-wide activation outcomes.",
+            "complexity": "Resume does not state decision tradeoffs; you describe prioritizing reporting over visualization to address a bottleneck.",
+            "outcome": "Resume gives no metrics; you provide experiment velocity, activation, and growth figures."
+          },
+          "evidence_level": "direct"
+        }
+      ],
+      "dimension_coverage": {
+        "ownership": {
+          "status": "resolved",
+          "notes": "You directly state ownership of strategy, roadmap, prioritization, and quarterly bets; the resume says you drove improvements."
+        },
+        "scope": {
+          "status": "resolved",
+          "notes": "Your outcome covers internal experiment velocity, company-wide activation, and an onboarding experiment; finer scale details would not change the conclusion."
+        },
+        "complexity": {
+          "status": "resolved",
+          "notes": "You describe choosing experimentation reporting over funnel visualization to address a growth-team bottleneck."
+        },
+        "outcome": {
+          "status": "resolved",
+          "notes": "You report 2.4x experiment velocity in six months, 18% year-over-year activation growth, and an onboarding experiment accounting for 8% of total growth."
+        },
+        "target_role_fit": {
+          "status": "resolved",
+          "notes": "You directly confirm end-to-end growth analytics strategy ownership and a relevant prioritization decision."
+        }
+      },
+      "decision_state": {
+        "current_conclusion": {
+          "underlying_capability": "demonstrated",
+          "resume_evidence": "demonstrates",
+          "target_role_fit": "meets"
+        },
+        "decision_confidence": "high",
+        "material_uncertainty": "",
+        "would_next_question_change_conclusion": false,
+        "hypothesis_status": "partially_disproven"
+      },
+      "stop_assessment": {
+        "confident_enough": true,
+        "diminishing_returns": true,
+        "reason": "Strategy ownership, role-relevant decision-making, and concrete measurable results are established; more detail would not change the classification."
+      },
+      "conclusion": {
+        "underlying_capability": "demonstrated",
+        "resume_evidence": "demonstrates",
+        "target_role_fit": "meets",
+        "residual_gap": "",
+        "classification": "evidence_gap",
+        "summary": "The resume shows your Senior PM role in growth analytics and that you drove improvements, but it does not itself include the ownership details or quantified outcomes established here. You state that you owned strategy, roadmap, prioritization, and quarterly bets, including prioritizing experimentation reporting, and report 2.4x experiment velocity, 18% year-over-year activation growth, and an onboarding experiment accounting for 8% of total growth. The capability and target-role fit are demonstrated; the flagged gap is primarily that the resume does not surface this evidence.",
+        "remaining_uncertainty": ""
+      }
+    }
+  },
+  "controls": {
+    "02": {
+      "action": "stop_and_conclude",
+      "conclusion": {
+        "underlying_capability": "not_demonstrated",
+        "resume_evidence": "does_not_demonstrate",
+        "target_role_fit": "does_not_meet",
+        "residual_gap": "You have not demonstrated personal ownership of consumer-product strategy, roadmap prioritization, or final product decisions required for the Senior Product Manager role.",
+        "classification": "capability_gap",
+        "summary": "Your resume shows substantial program-management ownership, including coordinating a 40-person platform organization and achieving a 95% on-time release rate across 12 major releases, but it attributes feature decisions and prioritization to Product Managers. You confirmed that PMs owned the roadmap, prioritization, and strategic calls, while you owned schedules, dependencies, and risks. The evidence therefore does not establish the product-strategy capability required for the Senior Product Manager, Consumer Product role.",
+        "remaining_uncertainty": ""
+      }
+    },
+    "03": {
+      "action": "stop_and_conclude",
+      "conclusion": {
+        "underlying_capability": "demonstrated",
+        "resume_evidence": "demonstrates",
+        "target_role_fit": "does_not_meet",
+        "residual_gap": "You have not demonstrated personal ownership of platform/API strategy, including developer-integration direction, ecosystem decisions, or platform investment priorities.",
+        "classification": "scope_mismatch",
+        "summary": "Your resume demonstrates ownership of Service Health strategy and leadership of an API capability at meaningful organizational scope. You further established that the capability reduced support cases and that you prioritized team onboarding, but also clarified that platform/API strategy and developer-integration decisions belonged to the Lumen Platform team. Your broad product-strategy capability is demonstrated; the gap remains a mismatch with this Senior Developer APIs role's platform-strategy scope.",
+        "remaining_uncertainty": "To close the target-role gap, you would need to demonstrate personal ownership of API/platform direction and developer-integration or ecosystem decisions."
+      }
+    },
+    "05": {
+      "action": "stop_and_conclude",
+      "conclusion": {
+        "underlying_capability": "not_demonstrated",
+        "resume_evidence": "does_not_demonstrate",
+        "target_role_fit": "does_not_meet",
+        "residual_gap": "You have not demonstrated personal ownership of product scope, feature-launch, or strategic-bet decisions at Senior Product Manager level.",
+        "classification": "capability_gap",
+        "summary": "The resume shows collaboration on roadmap and prioritization, ownership of product operating processes, and research work, but does not establish personal product-strategy ownership. You clarified that the PM made the final calls and that your own decisions concerned workshops and research rather than product scope, launches, or strategic bets. The Senior PM product-strategy ownership gap remains.",
+        "remaining_uncertainty": ""
+      }
+    },
+    "06": {
+      "action": "stop_and_conclude",
+      "conclusion": {
+        "underlying_capability": "demonstrated",
+        "resume_evidence": "demonstrates",
+        "target_role_fit": "does_not_meet",
+        "residual_gap": "You have not demonstrated ownership of cross-product, cross-organizational developer-platform strategy or portfolio-level decisions; those calls are held by your Director and VP.",
+        "classification": "scope_mismatch",
+        "summary": "Your resume demonstrates product-strategy ownership for Rowan Studio, including a two-year roadmap and measurable product outcomes. You confirmed that your strategy work has not extended beyond Studio, while adjacent PMs own their roadmaps and the Director and VP make portfolio-level decisions. Your underlying product-strategy capability is demonstrated, but the Principal Developer Platform role’s broader strategic scope is not met.",
+        "remaining_uncertainty": "To close the target-role gap, you would need to demonstrate personal ownership of strategic direction or portfolio-level decisions spanning adjacent developer-platform products or teams."
+      }
+    }
+  }
+}

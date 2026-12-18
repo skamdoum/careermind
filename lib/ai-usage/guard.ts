@@ -19,6 +19,7 @@ const usageMessages: Record<string, string> = {
     AI_PROVIDER_REJECTED: "The AI provider could not process this input. Please check the resume and try again.",
     AI_PROVIDER_LIMIT: "The AI provider is temporarily unavailable. Please try again later.",
     AI_PROVIDER_INCOMPLETE: "The AI provider did not finish this response. Please try again later.",
+    AI_PROVIDER_INCONSISTENT_CONCLUSION: "The AI returned an inconsistent conclusion. No conclusion was saved.",
     AI_MODEL_UNAVAILABLE: "AI generation is temporarily unavailable. Please try again later.",
 };
 export function usageErrorResponse(error: unknown) {

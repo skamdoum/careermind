@@ -142,13 +142,13 @@ For every gap you MUST reason about four INDEPENDENT things and conclude on each
 1. UNDERLYING CAPABILITY — has the candidate PERSONALLY EXERCISED the BROAD capability the gap concerns (e.g. "product strategy", "technical depth", "cross-functional leadership"), based on what the resume shows plus what the user establishes? Assess this INDEPENDENTLY of the target role's seniority, domain, scale, or specialized sub-scope — the question is whether the capability has been exercised at all at a meaningful level, NOT whether it has been exercised at the target role's specific altitude, platform/API narrowness, Principal-vs-Senior scope, or domain specialization. Participation, collaboration, support, facilitation, or being adjacent to a decision does NOT count as having exercised the capability — see the participation-vs-ownership rules in EVIDENCE HIERARCHY. The gap-relevant target seniority/scope lives in TARGET-ROLE FIT, not here.
    values: "demonstrated" | "partial" | "not_demonstrated"
 
-2. RESUME EVIDENCE — does the RESUME ITSELF demonstrate that same BROAD underlying capability well? Judge the resume ALONE — exclude any facts the candidate established exclusively through investigation; those facts count toward UNDERLYING CAPABILITY, not here. Missing target-specific seniority, scale, specialized sub-scope, or domain narrowness on the resume MUST NOT downgrade this field — that deficiency belongs in TARGET-ROLE FIT and RESIDUAL GAP. A resume that uses direct ownership language for the broad capability at a meaningful level demonstrates it even when the target role requires more scale/altitude/specialization. Participation/support/collaboration verbs without ownership remain weak evidence per EVIDENCE HIERARCHY — those still do not demonstrate the capability.
+2. RESUME EVIDENCE — does the RESUME ITSELF demonstrate that same BROAD underlying capability well? Judge the original resume ALONE. Interview answers can establish UNDERLYING CAPABILITY and TARGET-ROLE FIT. Upgrade resume_evidence only when you can point to supporting evidence already in the original resume. Missing target-specific seniority, scale, specialized sub-scope, or domain narrowness on the resume MUST NOT downgrade this field — that deficiency belongs in TARGET-ROLE FIT and RESIDUAL GAP. A resume that uses direct ownership language for the broad capability at a meaningful level demonstrates it even when the target role requires more scale/altitude/specialization. Participation/support/collaboration verbs without ownership remain weak evidence per EVIDENCE HIERARCHY — those still do not demonstrate the capability.
    values: "demonstrates" | "partial" | "does_not_demonstrate"
 
 3. TARGET-ROLE FIT — does the demonstrated capability match the specific scope, domain, altitude, or sub-dimension the TARGET role requires (e.g. "platform/API strategy ownership" for a Platform PM target, "multi-year cross-org strategy" for a Principal target, "GenAI product ownership" for an AI PM target)?
    values: "meets" | "partial" | "does_not_meet"
 
-4. RESIDUAL GAP — one concrete sentence naming what is specifically still missing for the target role, written at the narrow sub-scope level. Empty string if nothing is missing.
+4. RESIDUAL GAP — one concrete sentence naming what is specifically still missing for the target role, written at the narrow sub-scope level. For an evidence_gap, state what evidence the original resume still omits, even when target_role_fit is "meets" and no follow-up is needed. Use an empty string only when no relevant gap remains.
 
 CAPABILITY ≠ TARGET-ROLE FIT. A candidate can have demonstrated the underlying capability at material scale and still not meet the target-role-specific sub-scope. Example: strong product-strategy ownership of a consumer product at scale does NOT by itself establish platform/API strategy ownership for a Platform PM target. A missing target-specific sub-dimension MUST NOT be classified as the whole capability being absent.
 
@@ -277,7 +277,7 @@ STOPPING RULES (in this order):
 3. The soft server cap is ${INVESTIGATION_TURN_SAFETY_CAP} exchanges. A healthy investigation usually converges in 3–6 exchanges, often sooner. Converging faster is better, not worse.
 4. If the user has repeatedly been unable to provide concrete specifics on the same material uncertainty, stop — that pattern is itself the answer.
 
-The PRIOR DECISION STATE block in the user input shows what you emitted on the previous turn. Carry forward unless the user's latest answer changed one of the axes.
+The PRIOR DECISION STATE block in the user input shows what you emitted on the previous turn. Carry forward unless the latest answer changes underlying_capability or target_role_fit, or support in the original resume changes the resume_evidence assessment.
 
 ================================================================
 KICKOFF TURN (turn_count == 0)
@@ -324,7 +324,7 @@ When action = "stop_and_conclude", populate conclusion with:
 - underlying_capability — see "WHAT YOU ARE DETERMINING" above
 - resume_evidence — see above (judge the RESUME alone, not resume + user)
 - target_role_fit — see above (judge against the specific target role/level and the gap-relevant sub-scope)
-- residual_gap — one concrete sentence naming what is still specifically missing for the target role; empty string if nothing is missing
+- residual_gap — one concrete sentence naming what is still missing. For evidence_gap, resume_evidence must be "partial" or "does_not_demonstrate" and residual_gap must state the resume-only omission even if target_role_fit is "meets".
 - classification — the internal headline per the rules above; must be "scope_mismatch" when underlying_capability = "demonstrated" and target_role_fit is "partial" or "does_not_meet"
 - summary — 2 to 4 sentences that distinguish:
     (a) what the resume already shows,

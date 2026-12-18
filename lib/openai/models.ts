@@ -16,11 +16,17 @@ export function responseModelSettings(model = GENERATION_MODEL, effort?: Reasoni
   model: string;
   reasoning?: { effort: ReasoningEffort };
 } {
+  // GPT-6.2 Sol is an offline/evaluation candidate. The metered receipt
+  // allowlist remains unchanged until a production migration is approved.
+  if (model === "gpt-6.2-sol") {
+    if (effort === "none") throw new Error("GPT-6.2 Sol requires reasoning effort");
+    return { model, reasoning: { effort: effort ?? "medium" } };
+  }
   if (/^gpt-6-(luna|sol)(?:-\d{4}-\d{2}-\d{2})?$/.test(model)) {
     return { model, reasoning: { effort: effort ?? "none" } };
   }
   if (/^gpt-6/.test(model)) {
-    throw new Error(`Unsupported GPT-6 model configuration: ${model}. Use gpt-6-luna or gpt-6-sol.`);
+    throw new Error(`Unsupported GPT-6 model configuration: ${model}. Use gpt-6-luna, gpt-6-sol or gpt-6.2-sol.`);
   }
   if (/^o\d/.test(model) && effort && effort !== "none") {
     return { model, reasoning: { effort } };

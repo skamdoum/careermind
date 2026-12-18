@@ -1,6 +1,7 @@
 import { existingActiveProfile } from "@/lib/gap-investigation/saved";
 import { ResumeSourceError, frozenResumeText, publicInvestigationBundle } from "@/lib/resumes/source.server";
 import { ResumeAccessError } from "@/lib/resumes/authorization";
+import { assertConclusionConsistency } from "@/lib/gap-investigation/conclusion-consistency";
 import type { GapInvestigationTurnRow } from "@/lib/db/gap-investigations";
 import { withAIUsage, usageCheckpoint, persistAIRecords, usageErrorResponse, readAIInput, AIUsageError } from "@/lib/ai-usage/guard";
 import { NextResponse } from "next/server";
@@ -12,7 +13,7 @@ import {
   loadInvestigationBundle,
   persistCandidateEvidence,
 } from "@/lib/db/gap-investigations";
-import { runAgentTurn, assertAgentInputSize } from "@/lib/gap-investigation/agent";
+import { runAgentTurn, assertAgentInputSize, type AgentTurnOutput } from "@/lib/gap-investigation/agent";
 
 // POST /api/gap-investigations/[id]/turns
 // Body: { content: string }
@@ -116,7 +117,7 @@ export async function POST(
     const priorDecisionState = latestDecisionState(turns);
 
     // Run the agent iteration.
-    let agentOut;
+    let agentOut: AgentTurnOutput;
     try {
       agentOut = await runAgentTurn({
         context: investigation.context_snapshot,
@@ -250,6 +251,8 @@ export async function POST(
         },
       };
     }
+
+    assertConclusionConsistency(agentOut);
 
     // Persist the assistant turn.
     const assistantContent =

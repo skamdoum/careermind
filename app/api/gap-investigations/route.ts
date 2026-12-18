@@ -2,6 +2,7 @@ import { ResumeSourceError, analysisSource, verifyStoredSource, sourceError } fr
 import { withAIUsage, usageCheckpoint, persistAIRecords, usageErrorResponse, readAIInput } from "@/lib/ai-usage/guard";
 import { downloadOwnedResume } from "@/lib/resumes/download.server";
 import { ResumeAccessError } from "@/lib/resumes/authorization";
+import { assertConclusionConsistency } from "@/lib/gap-investigation/conclusion-consistency";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { existingActiveProfile, readSavedInvestigations, investigationsForGap, hasInitialAssistantTurn, INITIALIZATION_ERROR } from "@/lib/gap-investigation/saved";
@@ -250,6 +251,8 @@ export async function POST(req: Request) {
         { status: 502 }
       );
     }
+
+    assertConclusionConsistency(agentOut);
 
     // Persist first assistant turn.
     const assistantContent =

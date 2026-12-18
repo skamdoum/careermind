@@ -7,6 +7,8 @@ import type OpenAI from "openai";
 import type { AgentTurnInput } from "../../lib/gap-investigation/agent";
 
 const require = createRequire(import.meta.url);
+const investigationFixture = require("./fixtures/luna-gi01-completed.json");
+const investigationOutput = JSON.parse(investigationFixture.output[1].content[0].text);
 delete process.env.OPENAI_GENERATION_MODEL;
 delete process.env.OPENAI_JUDGE_MODEL;
 let request: any;
@@ -18,6 +20,11 @@ const original = (Module as any)._load;
   if (name === "openai") return class {
     responses = { create: async (params: any) => {
       request = params;
+      if (params.text?.format?.name === "gap_investigation_agent_turn") {
+        return { ...investigationFixture, model: params.model, output: [
+          { ...investigationFixture.output[1], phase: null },
+        ] };
+      }
       return { model: params.model, output_text: JSON.stringify(output), usage: { input_tokens: 10, output_tokens: 20 } };
     } };
   };
@@ -72,8 +79,14 @@ test("independent environment overrides preserve historical comparisons", () => 
   assert.equal(r.status, 0, r.stderr);
 });
 
+test("GPT-6.2 Sol requires reasoning and defaults to medium for eval requests", () => {
+  assert.deepEqual(responseModelSettings("gpt-6.2-sol"), { model: "gpt-6.2-sol", reasoning: { effort: "medium" } });
+  assert.throws(() => responseModelSettings("gpt-6.2-sol", "none"), /requires reasoning/);
+});
+
 for (const [model, effort, expected] of [
   ["gpt-6-luna", undefined, "none"], ["gpt-6-sol", "low", "low"],
+  ["gpt-6.2-sol", "medium", "medium"],
   ["gpt-6-luna", "none", "none"], ["gpt-4.1", undefined, undefined],
   ["gpt-4.1-2025-04-14", undefined, undefined], ["o4-mini", "high", "high"],
 ] as const) test(`agent request: ${model}, effort=${effort}`, async () => {
@@ -86,7 +99,7 @@ for (const [model, effort, expected] of [
   assert.equal(request.text.format.schema.additionalProperties, false);
   assert.ok(request.text.format.schema.required.includes("conclusion"));
   assert.equal(result.model, model);
-  assert.deepEqual(result.output, output);
+  assert.deepEqual(result.output, investigationOutput);
 });
 
 test("Luna plan assessment retains strict Zod output and bounds without temperature", async () => {
@@ -123,6 +136,8 @@ test("metered calls account incomplete responses and reject them on replay", asy
   };
   const call = (model = "gpt-6-luna") => providerContext.run(context, () => aiResponse(client, { model, input: "Fixture" }, "analysis"));
   await assert.rejects(call("gpt-6-luna-2026-11-15"), { code: "AI_MODEL_UNAVAILABLE" });
+  context.call = 0;
+  await assert.rejects(call("gpt-6.2-sol"), { code: "AI_MODEL_UNAVAILABLE" });
   assert.equal(dispatched, 0);
   context.call = 0;
   await assert.rejects(call(), { code: "AI_PROVIDER_INCOMPLETE" });

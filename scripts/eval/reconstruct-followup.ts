@@ -7,8 +7,21 @@ import type { AgentTurnOutput } from "../../lib/gap-investigation/agent";
 // No kickoff generation or full scenario is executed against OpenAI. Drive the
 // existing builder using the saved kickoff, capture the follow-up, then stop.
 export async function reconstructFollowup(kickoff: AgentTurnOutput, expectedAnswer: string) {
+  return reconstructInvestigationRequest([kickoff], [expectedAnswer]);
+}
+
+// Capture the next request after replaying a frozen assistant/user prefix.
+export async function reconstructInvestigationRequest(prefix: readonly AgentTurnOutput[], expectedAnswers: readonly string[], scenarioId = "GI-01-strong-hidden-evidence") {
+  assert.ok(prefix.length > 0);
+  assert.equal(prefix.length, expectedAnswers.length);
+  assert.ok(["GI-01-strong-hidden-evidence", "GI-05-participation-vs-ownership", "GI-06-altitude-senior-to-principal"].includes(scenarioId));
   const require = createRequire(import.meta.url);
   const captured: OpenAI.Responses.ResponseCreateParamsNonStreaming[] = [];
+  // Each capture needs a fresh agent singleton bound to this invocation's mock.
+  const modules = ["./invoke-agent.ts", "../../lib/gap-investigation/agent.ts"]
+    .map(path => require.resolve(path));
+  const previousModules = modules.map(path => require.cache[path]);
+  for (const path of modules) delete require.cache[path];
   const load = (Module as any)._load;
   (Module as any)._load = function(name: string, ...args: unknown[]) {
     if (name === "server-only") return {};
@@ -17,22 +30,38 @@ export async function reconstructFollowup(kickoff: AgentTurnOutput, expectedAnsw
     if (name === "openai") return class {
       responses = { create: async (body: OpenAI.Responses.ResponseCreateParamsNonStreaming) => {
         captured.push(structuredClone(body));
-        if (captured.length !== 1) throw Error("Offline follow-up capture complete");
-        return { output_text: JSON.stringify(kickoff), usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 } };
+        const prior = prefix[captured.length - 1];
+        if (!prior) throw Error("Offline follow-up capture complete");
+        const text = JSON.stringify(prior);
+        return {
+          status: "completed", output_text: text,
+          output: [{ type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text }] }],
+          usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
+        };
       } };
     };
     return load.call(this, name, ...args);
   };
   try {
     const { runScenarioAgent } = require("./invoke-agent.ts");
-    const scenario = require("./scenarios/GI-01-strong-hidden-evidence.json");
-    const outcome = await runScenarioAgent({ scenario, modelOverride: "gpt-6-luna", reasoningEffort: "none", scenarioHardMax: 6 });
-    assert.equal(captured.length, 2, "Exactly kickoff/follow-up must be constructed offline");
-    assert.equal(outcome.trajectory[1].content, expectedAnswer, "Reconstructed simulator answer differs from saved diagnostic");
-    assert.deepEqual(captured[0].text, captured[1].text, "Schema must be identical across turns");
-    assert.deepEqual((captured[0].input as any[])[0], (captured[1].input as any[])[0], "System instructions must be identical");
-    return captured[1];
-  } finally { (Module as any)._load = load; }
+    const scenario = require(`./scenarios/${scenarioId}.json`);
+    const outcome = await runScenarioAgent({ scenario, modelOverride: "gpt-6-luna", reasoningEffort: "none", scenarioHardMax: scenario.expected.hard_max_turns });
+    assert.equal(captured.length, prefix.length + 1, "Exactly the frozen prefix and next request must be constructed offline");
+    assert.deepEqual(outcome.trajectory.filter((turn: { role: string }) => turn.role === "user").map((turn: { content: string }) => turn.content),
+      expectedAnswers, "Reconstructed simulator answers differ from the saved trajectory");
+    for (const request of captured.slice(1)) {
+      assert.deepEqual(captured[0].text, request.text, "Schema must be identical across turns");
+      assert.deepEqual((captured[0].input as any[])[0], (request.input as any[])[0], "System instructions must be identical");
+    }
+    return captured[captured.length - 1];
+  } finally {
+    (Module as any)._load = load;
+    modules.forEach((path, index) => {
+      const previous = previousModules[index];
+      if (previous) require.cache[path] = previous;
+      else delete require.cache[path];
+    });
+  }
 }
 
 // The production schema uses only this simple subset. Reject unsupported schema

@@ -1,3 +1,4 @@
+import { structuredResponse, syntheticRequirements } from "./structured-response";
 import { usageStoreDouble } from "./usage-store-double";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Only network boundaries are doubled; production handlers and guards execute. */
 import assert from "node:assert/strict";
@@ -9,7 +10,7 @@ const R = "33333333-3333-4333-8333-333333333333", B = "44444444-4444-4444-8444-4
 let db: Record<string, any[]>, downloads: string[], uploads: string[], generations: any[], reads: any[], writes: string[];
 let claims = 0;
 let user: any, failure: string | null, storageFailure: boolean, mutateOnDownloadRead: boolean;
-const parsed = { positioning_summary: "Synthetic summary", core_verdict: "Borderline", signals: [], gaps: [], plan: { next_best_action: "Document evidence", tasks: [] } };
+const parsed = { positioning_summary: "Synthetic summary", core_verdict: "Borderline", role_requirements: syntheticRequirements, signals: [], gaps: [], plan: { next_best_action: "Document evidence", tasks: [] } };
 function query(table: string, admin = false) {
   const filters: Record<string, unknown> = {}; let limit = Infinity, inserted: any = null, sort = "";
   const result = () => {
@@ -54,7 +55,7 @@ const load = (Module as any)._load;
   } };
   if (name === "openai") return class {
     files = { create: async ({ file }: any) => { uploads.push(await file.text()); return { id: "file-test" }; } };
-    responses = { create: async (input: any) => { generations.push(input); return { output_text: JSON.stringify(parsed) }; } };
+    responses = { create: async (input: any) => { generations.push(input); return { model: "fixture-provider-model", ...structuredResponse(parsed) }; } };
   };
   if (/gap-investigation\/agent(?:\.ts)?$/.test(name)) return {
     assertAgentInputSize:()=>{},
@@ -124,6 +125,9 @@ test("pasted analysis persists private exact source and preserves public result"
   const r=await analyze(request({resumeText:text,jobDescription:"Job",[RESUME_SOURCE_KEY]:{kind:"stored",resume_id:B}}));
   const body=await r.json(); assert.equal(r.status,200); assert.deepEqual(body.data.result,parsed);
   const saved=db.analyses.at(-1)!; assert.deepEqual(saved.raw_json[RESUME_SOURCE_KEY],textSource(text));
+  assert.equal(saved.model_name, "fixture-provider-model");
+  assert.equal(generations[0].model, "gpt-6-luna");
+  assert.deepEqual(generations[0].reasoning, { effort: "none" });
   assert.equal(JSON.stringify(body).includes(text),false); assert.deepEqual(downloads,[]);
 });
 test("pasted investigation ignores other stored resumes and freezes original text", async () => {
@@ -150,12 +154,11 @@ test("stored source uses exact analysis ID even with a newer owned resume",async
 for (const field of ["user_id", "career_profile_id"]) test(`investigation originating analysis ${field} isolation`, async () => { reset(); db.analyses[0][field] = B; await denied(investigate, invBody(), 404); });
 test("shared helper rejects a missing exact ID before querying", async () => { reset(); await assert.rejects(downloadOwnedResume(client, U, P, ""), (e: any) => e.status === 404); assert.deepEqual(reads, []); assert.deepEqual(downloads, []); });
 
-test("model-authored reserved metadata is removed from public output and replaced by application source",async()=>{
+test("model-authored reserved metadata fails strict validation before persistence",async()=>{
   reset();(parsed as any)[RESUME_SOURCE_KEY]={version:1,kind:"text",text:"LLM INVENTED SOURCE"};
   try{
-    const r=await analyze(request(analysisBody()));assert.equal(r.status,200);const body=await r.json();
-    assert.equal(body.data.result[RESUME_SOURCE_KEY],undefined);
-    assert.equal(db.analyses.at(-1)!.raw_json[RESUME_SOURCE_KEY].kind,"stored");
+    const r=await analyze(request(analysisBody()));assert.equal(r.status,502);const body=await r.json();
+    assert.deepEqual(writes, []);
     assert.equal(JSON.stringify(body).includes("LLM INVENTED SOURCE"),false);
   }finally{delete (parsed as any)[RESUME_SOURCE_KEY];}
 });

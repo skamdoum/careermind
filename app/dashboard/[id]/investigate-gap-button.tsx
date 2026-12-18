@@ -36,15 +36,18 @@ export default function InvestigateGapButton({ gapId, className, saved, loadErro
       });
       const json = await res.json();
       if (!res.ok || !json?.success) {
-        throw new Error(json?.error || "Could not start investigation");
+        setError(json?.error || "Could not start investigation");
+        pending.current = false;
+        setBusy(false);
+        return;
       }
       const investigationId = json.data?.investigation_id as string | undefined;
       if (!investigationId) {
         throw new Error("Missing investigation id in server response");
       }
       router.push(`/dashboard/gap-investigations/${investigationId}`);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Something went wrong");
+    } catch {
+      setError("We couldn't confirm the first question. Reload to check your progress.");
       pending.current = false;
       setBusy(false);
     }
@@ -89,7 +92,8 @@ export default function InvestigateGapButton({ gapId, className, saved, loadErro
       )}
       {error && (
         <div role="alert" className="mt-1 text-[12px] text-[color:var(--color-danger-text)]">
-          {error}
+          {error}{" "}
+          <button type="button" className="underline" onClick={() => window.location.reload()}>Reload analysis</button>
         </div>
       )}
     </div>

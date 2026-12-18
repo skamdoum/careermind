@@ -1,3 +1,4 @@
+import { structuredResponse, syntheticRequirements } from "./structured-response";
 import assert from "node:assert/strict";
 import { spawnSync, execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -46,6 +47,7 @@ before(() => {
     started = true;
     sql(readFileSync('scripts/tests/ai-usage-fixture.sql', 'utf8'));
     sql(readFileSync('supabase/migrations/20261103000001_ai_usage_guard.sql', 'utf8'));
+    sql(readFileSync('supabase/migrations/20261115000001_openai_model_receipts.sql', 'utf8'));
     console.log(`Disposable database: ${sql('show server_version')}`);
     sql(`insert into auth.users(id)values('${A}'),('${B}');insert into public.profiles(id)values('${A}'),('${B}');insert into public.career_profiles(id,user_id,name) values('${P}','${A}','Synthetic profile');insert into public.resumes(id,user_id,career_profile_id,file_path,file_name)values('${R}','${A}','${P}','${A}/123.txt','Synthetic.txt');`);
 });
@@ -61,6 +63,17 @@ test('migration commits disabled and omission of enabled cannot authorize genera
     assert.equal(sql('select count(*) from public.ai_usage_operations'), '0');
     assert.equal(sql('select count(*) from public.ai_usage_buckets'), '0');
     assert.equal(sql('begin;delete from public.ai_usage_settings;insert into public.ai_usage_settings(id)values(true);select enabled from public.ai_usage_settings;rollback;'), 'f');
+});
+for (const [model, input, output, expected] of [
+    ['gpt-6-luna', 20, 30, 18], ['gpt-6-luna', 1, 1, 1],
+    ['gpt-6-luna', 272000, 30, 34015], ['gpt-6-luna', 272001, 30, 68023],
+    ['gpt-6-sol', 20, 30, 350], ['gpt-4.1', 20, 30, 280],
+] as const) test(`model receipt settles ${model} ${input}/${output} at ${expected} micro-USD`, () => {
+    // Preserve the first test's assertion of the migration's disabled state.
+    reset(); const o = claim().operation; step(o, 'begin', 'response:0');
+    step(o, 'response', 'response:0', { model, output_text: '{}', usage: { input_tokens: input, output_tokens: output } });
+    assert.equal(Number(sql("select spent from public.ai_usage_buckets where subject='app' and category='budget'")), expected);
+    end(o); assert.equal(sql(`select call_pending from public.ai_usage_operations where id='${o.id}'`), 'f');
 });
 test('hosted fixture enforces enum checks, cross-table references and ownership RLS', () => {
     sql(`insert into public.analyses(user_id,analysis_type,raw_json)values('${A}','invalid','{}')`, false);
@@ -127,7 +140,7 @@ test('missing/negative usage never releases an ambiguous reservation', () => {
 test('stale execution owner is fenced before dispatch', () => { reset(); const key = randomUUID(), o = claim(A, 'analysis', key).operation; sql(`update public.ai_usage_operations set lease_until=clock_timestamp()-interval '1 second' where id='${o.id}'`); const fresh = claim(A, 'analysis', key).operation; assert.equal(fresh.id, o.id); assert.notEqual(fresh.owner, o.owner); step(o, 'begin', 'response:0', null, false); step(fresh, 'begin', 'response:0'); });
 test('persistence retry reuses the reservation and provider receipt', () => { reset(); const key = randomUUID(), o = claim(A, 'analysis', key).operation; step(o, 'begin', 'response:0'); step(o, 'response', 'response:0', { model: 'gpt-4.1', usage: { input_tokens: 20, output_tokens: 30 }, output_text: 'saved' }); end(o, 503, true); const r = claim(A, 'analysis', key).operation; assert.equal(r.id, o.id); assert.equal(r.steps['response:0'].output_text, 'saved'); assert.equal(Number(sql("select used from public.ai_usage_buckets where category='analysis'")), 1); });
 test('application kill switch stops new work but permits completed replay', () => { reset(); const key = randomUUID(); finish(claim(A, 'analysis', key).operation); sql('update public.ai_usage_settings set enabled=false'); assert.equal(claim(B).code, 'AI_DISABLED'); assert.ok(claim(A, 'analysis', key).replay); });
-test('analysis finalization is atomic and its replay does not insert again', () => { reset(); const o = claim().operation; const payload = { analysis: { career_profile_id: P, analysis_type: 'initial_onboarding', status: 'completed', raw_json: {}, summary: 'Synthetic' }, signals: [{ signal_name: 'Ownership', score: 4, evidence: ['Synthetic'] }], gaps: [], plan: { plan_type: 'initial', next_best_action: 'Synthetic' }, tasks: [{ title: 'Synthetic', priority: 1, status: 'not_started' }], result: { fixture: true } }; const before = Number(sql('select count(*) from public.analyses')); const bad = { ...payload, tasks: [{ title: 'Invalid synthetic', priority: 0, status: 'not_started' }] }; persist(o, 'analysis', bad, false); assert.equal(Number(sql('select count(*) from public.analyses')), before); const result = JSON.parse(persist(o, 'analysis', payload)); assert.equal(Number(sql('select count(*) from public.analyses')), before + 1); assert.deepEqual(JSON.parse(persist(o, 'analysis', payload)), result); assert.ok(result.analysisId && result.planId); });
+test('analysis finalization is atomic and its replay does not insert again', () => { reset(); const o = claim().operation; const payload = { analysis: { career_profile_id: P, analysis_type: 'initial_onboarding', status: 'completed', raw_json: {}, summary: 'Synthetic' }, role_requirements: syntheticRequirements, signals: [{ signal_code: 'ownership', rationale: 'Synthetic', importance: 'High', signal_name: 'Ownership', score: 4, evidence: ['Synthetic'] }], gaps: [], plan: { plan_type: 'initial', next_best_action: 'Synthetic' }, tasks: [{ title: 'Synthetic', priority: 1, status: 'not_started' }], result: { fixture: true } }; const before = Number(sql('select count(*) from public.analyses')); const bad = { ...payload, tasks: [{ title: 'Invalid synthetic', priority: 0, status: 'not_started' }] }; persist(o, 'analysis', bad, false); assert.equal(Number(sql('select count(*) from public.analyses')), before); const result = JSON.parse(persist(o, 'analysis', payload)); assert.equal(Number(sql('select count(*) from public.analyses')), before + 1); assert.deepEqual(JSON.parse(persist(o, 'analysis', payload)), result); assert.ok(result.analysisId && result.planId); });
 // Real handlers and the real guard, backed by the actual migration above.
 // Only Auth/metadata/Storage/OpenAI network boundaries are synthetic.
 /* eslint-disable @typescript-eslint/no-explicit-any -- SDK network fixtures only. */
@@ -143,11 +156,21 @@ const meta: any = { id: R, user_id: A, career_profile_id: P, file_path: `${A}/12
 let fixtureRows: Record<string, any[]> = {};
 let localRecords = false, failPersistenceOnce = "";
 let providerOutput: unknown = null;
+let incomplete = false;
+const investigationOutput = JSON.parse(
+    JSON.parse(readFileSync('scripts/tests/fixtures/luna-gi01-completed.json', 'utf8')).output[1].content[0].text,
+);
 function fixtureQuery(table: string) {
     const filters: Array<(row: any) => boolean> = [];
     let range = [0, Infinity];
-    const rows = () => (localRecords && ["analyses", "gaps", "gap_investigations", "gap_investigation_turns", "gap_investigation_evidence"].includes(table) ? JSON.parse(sql(`select coalesce(jsonb_agg(t),'[]'::jsonb)from public.${table} t`)) : fixtureRows[table] ?? []).filter((row: any) => filters.every(f => f(row))).slice(range[0], range[1] + 1);
-    const q: any = { insert: (row: any) => { fixtureRows[table] ??= []; fixtureRows[table].push(row); return q; }, select: () => q, eq: (k: string, v: unknown) => { filters.push(row => row[k] === v); return q; }, in: (k: string, list: unknown[]) => { filters.push(row => list.includes(row[k])); return q; }, order: () => q, range: (a: number, b: number) => { range = [a, b]; return q; }, limit: (n: number) => { range = [0, n - 1]; return q; }, maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }), then: (yes: any, no: any) => Promise.resolve({ data: rows(), error: null, count: rows().length }).then(yes, no) };
+    const rows = () => (localRecords && ["ai_usage_operations", "analyses", "gaps", "gap_investigations", "gap_investigation_turns", "gap_investigation_evidence"].includes(table) ? JSON.parse(sql(`select coalesce(jsonb_agg(t),'[]'::jsonb)from public.${table} t`)) : fixtureRows[table] ?? []).filter((row: any) => filters.every(f => f(row))).slice(range[0], range[1] + 1);
+    const q: any = {
+        contains: (key: string, match: Record<string, Record<string, unknown>>) => {
+            filters.push(row => Object.entries(match).every(([step, props]) =>
+                Object.entries(props).every(([k, v]) => row[key]?.[step]?.[k] === v)));
+            return q;
+        },
+        insert: (row: any) => { fixtureRows[table] ??= []; fixtureRows[table].push(row); return q; }, select: () => q, eq: (k: string, v: unknown) => { filters.push(row => row[k] === v); return q; }, in: (k: string, list: unknown[]) => { filters.push(row => list.includes(row[k])); return q; }, order: () => q, range: (a: number, b: number) => { range = [a, b]; return q; }, limit: (n: number) => { range = [0, n - 1]; return q; }, maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }), then: (yes: any, no: any) => Promise.resolve({ data: rows(), error: null, count: rows().length }).then(yes, no) };
     return q;
 }
 const fixtureClient = { auth: { getUser: async () => ({ data: { user: fixtureUser }, error: null }) }, from: fixtureQuery };
@@ -177,9 +200,19 @@ const originalLoad = (Module as any)._load;
             responses = { create: async (input: any) => {
                     providerInputs.push(input);
                     providerCalls++;
+                    if (incomplete) return require('./fixtures/luna-gi01-commentary-incomplete.json');
                     if (providerFailure)
                         throw Error('Synthetic provider timeout');
-                    return { id: 'resp-fixture', model: 'gpt-4.1', usage: { input_tokens: 20, output_tokens: 30 }, output_text: JSON.stringify(providerOutput ?? { company_name: 'Synthetic', core_verdict: 'Borderline', reasoning: 'Synthetic', score: 3 }) };
+                    const text = JSON.stringify(providerOutput ?? { company_name: 'Synthetic', core_verdict: 'Borderline', reasoning: 'Synthetic', score: 3 });
+                    if (input.text?.format?.name !== 'gap_investigation_agent_turn') return {
+                        id: 'resp-fixture', model: input.model, usage: { input_tokens: 20, output_tokens: 30 },
+                        ...structuredResponse(JSON.parse(text)),
+                    };
+                    return {
+                        id: 'resp-fixture', model: input.model, status: 'completed',
+                        output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text }] }],
+                        usage: { input_tokens: 20, output_tokens: 30 }, output_text: text,
+                    };
                 } };
         };
     return originalLoad.call(this, name, ...rest);
@@ -195,7 +228,7 @@ const { POST: recommend } = require('../../app/api/gap-investigations/[id]/actio
 const { withAIUsage, aiResponse, aiFile, AIUsageError } = require('../../lib/ai-usage/guard.ts');
 (Module as any)._load = originalLoad;
 const compareRequest = (jobs = 1, key?: string) => new Request('http://localhost/api/compare', { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) }, body: JSON.stringify({ resume_id: R, jobDescriptions: Array.from({ length: jobs }, (_, i) => 'Synthetic job ' + i) }) });
-function resetProvider() { failBeforeResponseOnce=false; uploadedContents=[]; storageContents = "Synthetic fixture"; providerInputs = []; localRecords = false; providerOutput = null; failPersistenceOnce = ""; providerCalls = 0; uploads = 0; downloads = 0; providerFailure = false; fixtureUser = { id: A, is_anonymous: false }; fixtureRows = { profiles: [{ id: A, active_career_profile_id: P }], career_profiles: [{ id: P, user_id: A }], resumes: [meta] }; }
+function resetProvider() { incomplete = false; failBeforeResponseOnce=false; uploadedContents=[]; storageContents = "Synthetic fixture"; providerInputs = []; localRecords = false; providerOutput = null; failPersistenceOnce = ""; providerCalls = 0; uploads = 0; downloads = 0; providerFailure = false; fixtureUser = { id: A, is_anonymous: false }; fixtureRows = { profiles: [{ id: A, active_career_profile_id: P }], career_profiles: [{ id: P, user_id: A }], resumes: [meta] }; }
 test('real Compare handler returns 429/Retry-After and never downloads or invokes OpenAI after quota rejection', async () => {
     reset();
     resetProvider();
@@ -235,7 +268,7 @@ for (const jobs of [1, 2, 3])
         assert.equal(providerCalls, jobs);
         assert.equal(downloads, 1);
         assert.equal(Number(sql("select used from public.ai_usage_buckets where category='other'")), jobs);
-        assert.equal(Number(sql("select spent from public.ai_usage_buckets where category='budget'")), jobs * 280);
+        assert.equal(Number(sql("select spent from public.ai_usage_buckets where category='budget'")), jobs * 18);
     });
 test('anonymous Auth behavior preserved: Compare denies, supported routes remain per-user limited', async () => { reset(); resetProvider(); fixtureUser.is_anonymous = true; assert.equal((await compare(compareRequest())).status, 403); assert.equal(providerCalls + downloads, 0); const anonymous = randomUUID(); assert.ok(claim(anonymous, 'analysis').operation); assert.equal(claim(anonymous, 'turn').code, 'AI_IN_PROGRESS'); });
 test('provider timeout is not retried, refunded, or silently regenerated', async () => { reset(); resetProvider(); providerFailure = true; assert.equal((await compare(compareRequest())).status, 500); assert.equal(providerCalls, 1); const retry = await compare(compareRequest()); assert.equal(retry.status, 503); assert.equal((await retry.json()).data.code, 'AI_OUTCOME_UNCERTAIN'); assert.equal(providerCalls, 1); assert.equal(Number(sql("select reserved from public.ai_usage_buckets where category='budget'")), 2110000); });
@@ -312,7 +345,7 @@ for (const route of ['analysis', 'kickoff', 'turn', 'recommendation', 'insights'
 test('real Analyze transaction preserves the successful response and never regenerates a completed retry', async () => {
     reset();
     resetProvider();
-    providerOutput = { positioning_summary: 'Synthetic', core_verdict: 'Borderline', signals: [{ signal_name: 'Ownership', score: 4, evidence: ['Synthetic'], risk_level: 'low' }], gaps: [{ gap_title: 'Scope', gap_description: 'Synthetic', priority: 0, recommended_fix: 'Synthetic' }], plan: { next_best_action: 'Synthetic', tasks: [{ title: 'Synthetic', description: 'Synthetic', priority: 1, task_type: 'resume' }] } };
+    providerOutput = { positioning_summary: 'Synthetic', core_verdict: 'Borderline', role_requirements: syntheticRequirements, signals: [{ signal_code: 'ownership', rationale: 'Synthetic', importance: 'High', signal_name: 'Ownership', score: 4, evidence: ['Synthetic'], risk_level: 'low' }], gaps: [{ gap_code: 'quantified_impact', gap_title: 'Scope', gap_description: 'Synthetic', priority: 0, recommended_fix: 'Synthetic' }], plan: { next_best_action: 'Synthetic', tasks: [{ title: 'Synthetic', description: 'Synthetic', priority: 1, task_type: 'resume' }] } };
     const request = () => postBody({ resume_id: R, jobDescription: 'Synthetic JD' });
     const first = await analyze(request());
     assert.equal(first.status, 200, JSON.stringify(await first.clone().json()));
@@ -333,7 +366,7 @@ test('real investigation retry restores its saved user answer and provider outpu
     localRecords = true;
     const aid = randomUUID(), gid = randomUUID(), iid = randomUUID(), tid = randomUUID();
     sql(`insert into public.analyses(id,user_id,career_profile_id,analysis_type,status,raw_json)values('${aid}','${A}','${P}','initial_onboarding','completed','{}');insert into public.gaps(id,analysis_id,user_id,gap_title,gap_description,priority)values('${gid}','${aid}','${A}','Synthetic','Synthetic',1);insert into public.gap_investigations(id,user_id,career_profile_id,seed_gap_id,seed_analysis_id,context_snapshot)values('${iid}','${A}','${P}','${gid}','${aid}','{"gap":{"gap_title":"Scope"},"target":{"role":"PM","level":"Senior"},"analysis":{"id":"${aid}","related_signals":[]},"resume":{"id":null}}');insert into public.gap_investigation_turns(id,investigation_id,user_id,role,content,turn_index)values('${tid}','${iid}','${A}','assistant','Synthetic kickoff',0);`);
-    providerOutput = { action: 'ask_question', next_question: 'Synthetic follow-up?', candidate_evidence: [] };
+    providerOutput = { ...investigationOutput, next_question: 'Synthetic follow-up?', candidate_evidence: [] };
     failPersistenceOnce = 'assistant_turn';
     const request = () => postBody({ content: 'Synthetic answer', parent_turn_id: tid });
     const params = { params: Promise.resolve({ id: iid }) };
@@ -458,7 +491,7 @@ test('expired pre-provider claim with a persisted answer requires original-opera
 });
 test('pasted Analyze real SQL persistence keeps source private and replay costs one quota unit', async()=>{
     reset();resetProvider();
-    providerOutput={positioning_summary:'Synthetic',core_verdict:'Borderline',signals:[],gaps:[],plan:{next_best_action:'Synthetic',tasks:[]}};
+    providerOutput={positioning_summary:'Synthetic',core_verdict:'Borderline',role_requirements:syntheticRequirements,signals:[],gaps:[],plan:{next_best_action:'Synthetic',tasks:[]}};
     const request=()=>postBody({resumeText:'Original synthetic pasted text',jobDescription:'Synthetic JD'});
     const first=await analyze(request());assert.equal(first.status,200);const body=await first.json();
     assert.equal(sql(`select raw_json->'${RESUME_SOURCE_KEY}'->>'text' from public.analyses where id='${body.data.analysisId}'`),'Original synthetic pasted text');
@@ -481,7 +514,7 @@ test('real text kickoff and follow-up freeze original source, sanitize responses
     const aid=randomUUID(),gid=randomUUID(),originalText='PRIVATE ORIGINAL SYNTHETIC RESUME';
     const raw={signals:[],[RESUME_SOURCE_KEY]:textSource(originalText)};
     sql(`insert into public.analyses(id,user_id,career_profile_id,analysis_type,status,raw_json)values('${aid}','${A}','${P}','initial_onboarding','completed',${quote(raw)});insert into public.gaps(id,analysis_id,user_id,gap_title,gap_description,priority)values('${gid}','${aid}','${A}','Synthetic scope','Synthetic',1);`);
-    providerOutput={action:'ask_question',next_question:'Synthetic question?',candidate_evidence:[]};
+    providerOutput={...investigationOutput,next_question:'Synthetic question?',candidate_evidence:[]};
     const first=await kickoff(postBody({gap_id:gid}));assert.equal(first.status,200,JSON.stringify(await first.clone().json()));
     const firstBody=await first.json(),iid=firstBody.data.investigation_id;
     assert.equal(sql(`select context_snapshot#>>'{resume,source,text}' from public.gap_investigations where id='${iid}'`),originalText);
@@ -501,8 +534,14 @@ test('real text kickoff and follow-up freeze original source, sanitize responses
     assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"),'0');
     assert.equal(sql(`select context_snapshot#>>'{resume,source,text}' from public.gap_investigations where id='${iid}'`),originalText);
 });
+function sampleNarrative(route: string) {
+    return route === 'insights'
+        ? { career_summary: 'Your leadership stands out.', coaching_insight: 'Explain your scope.', recommended_focus: 'Clarify scope.' }
+        : { target_positioning: 'Leadership', strategic_direction: 'Clarify scope.', where_to_focus: ['A','B','C'],
+            where_to_avoid: ['D','E','F'], positioning_tradeoffs: ['G','H','I'], narrative_to_tell: 'I lead teams.', risks: ['J','K'] };
+}
 for(const narrative of ['insights','strategy'])test(`${narrative} prompt never includes private analysis source`,async()=>{
-    reset();routeFixtures();fixtureRows.analyses[0].raw_json[RESUME_SOURCE_KEY]=textSource('PRIVATE RESUME NOT FOR NARRATIVES');
+    reset();routeFixtures();providerOutput=sampleNarrative(narrative);fixtureRows.analyses[0].raw_json[RESUME_SOURCE_KEY]=textSource('PRIVATE RESUME NOT FOR NARRATIVES');
     const response=await(narrative==='insights'?insightsGET:strategyGET)();assert.equal(response.status,200,JSON.stringify(await response.clone().json()));
     assert.equal(providerCalls,1);assert.equal(JSON.stringify(providerInputs).includes('PRIVATE RESUME NOT FOR NARRATIVES'),false);
 });
@@ -516,7 +555,7 @@ for(const issue of ['inactive-profile','conflicting-frozen-source'])test(`follow
 });
 test('stored Analyze recovery never rebinds a saved provider result to changed bytes',async()=>{
     reset();resetProvider();
-    providerOutput={positioning_summary:'Synthetic',core_verdict:'Borderline',signals:[],gaps:[],plan:{next_best_action:'Synthetic',tasks:[]}};
+    providerOutput={positioning_summary:'Synthetic',core_verdict:'Borderline',role_requirements:syntheticRequirements,signals:[],gaps:[],plan:{next_best_action:'Synthetic',tasks:[]}};
     failPersistenceOnce='analysis';const request=()=>postBody({resume_id:R,jobDescription:'Synthetic recovery JD'});
     assert.equal((await analyze(request())).status,503);assert.equal(providerCalls,1);
     storageContents='Different bytes at the same path';
@@ -526,7 +565,7 @@ test('stored Analyze recovery never rebinds a saved provider result to changed b
 });
 for(const checkpoint of ['upload-only','response-saved'])test(`legacy stored Analyze recovery without provenance rejects ${checkpoint} rather than relabeling bytes`,async()=>{
     reset();resetProvider();
-    providerOutput={positioning_summary:'Synthetic',core_verdict:'Borderline',signals:[],gaps:[],plan:{next_best_action:'Synthetic',tasks:[]}};
+    providerOutput={positioning_summary:'Synthetic',core_verdict:'Borderline',role_requirements:syntheticRequirements,signals:[],gaps:[],plan:{next_best_action:'Synthetic',tasks:[]}};
     if(checkpoint==='upload-only')failBeforeResponseOnce=true;else failPersistenceOnce='analysis';
     const request=()=>postBody({resume_id:R,jobDescription:'Legacy synthetic recovery JD '+checkpoint});
     assert.equal((await analyze(request())).status,503);
@@ -540,11 +579,11 @@ for(const checkpoint of ['upload-only','response-saved'])test(`legacy stored Ana
     assert.equal(sql("select steps ? 'resumeSource' from public.ai_usage_operations"),'f');
     assert.equal(sql("select state from public.ai_usage_operations"),'failed');
     assert.equal(sql("select used from public.ai_usage_buckets where category='analysis'"),checkpoint==='upload-only'?'0':'1');
-    assert.equal(sql("select spent from public.ai_usage_buckets where category='budget'"),checkpoint==='upload-only'?'0':'280');
+    assert.equal(sql("select spent from public.ai_usage_buckets where category='budget'"),checkpoint==='upload-only'?'0':'18');
     assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"),'0');
 });
 test('unchanged stored Analyze recovery persists the original hash and completed replay ignores later file changes',async()=>{
-    reset();resetProvider();providerOutput={positioning_summary:'Synthetic',core_verdict:'Borderline',signals:[],gaps:[],plan:{next_best_action:'Synthetic',tasks:[]}};
+    reset();resetProvider();providerOutput={positioning_summary:'Synthetic',core_verdict:'Borderline',role_requirements:syntheticRequirements,signals:[],gaps:[],plan:{next_best_action:'Synthetic',tasks:[]}};
     failPersistenceOnce='analysis';const request=()=>postBody({resume_id:R,jobDescription:'Unchanged synthetic recovery'});
     assert.equal((await analyze(request())).status,503);
     const recovered=await analyze(request());assert.equal(recovered.status,200);const body=await recovered.json();
@@ -555,7 +594,7 @@ test('unchanged stored Analyze recovery persists the original hash and completed
     assert.equal(sql("select used from public.ai_usage_buckets where category='analysis'"),'1');
 });
 test('legacy pasted-text response recovery can bind the identical original request without file checkpoints',async()=>{
-    reset();resetProvider();providerOutput={positioning_summary:'Synthetic',core_verdict:'Borderline',signals:[],gaps:[],plan:{next_best_action:'Synthetic',tasks:[]}};
+    reset();resetProvider();providerOutput={positioning_summary:'Synthetic',core_verdict:'Borderline',role_requirements:syntheticRequirements,signals:[],gaps:[],plan:{next_best_action:'Synthetic',tasks:[]}};
     failPersistenceOnce='analysis';const request=()=>postBody({resumeText:'Exact original synthetic pasted text',jobDescription:'Legacy text JD'});
     assert.equal((await analyze(request())).status,503);assert.equal(sql("select steps ? 'resumeSource' from public.ai_usage_operations"),'f');
     const recovered=await analyze(request());assert.equal(recovered.status,200);const body=await recovered.json();
@@ -584,6 +623,274 @@ test('source retention audit: owner direct reads, cross-owner denial, deletion c
     assert.equal(sql(`select (state='uncertain' and steps#>>'{turnContext,investigation,context_snapshot,resume,source,kind}'='text') from public.ai_usage_operations where id='${op.id}'`),'t');
     sql(`set role authenticated;set request.jwt.claim.sub='${user}';select steps from public.ai_usage_operations where id='${op.id}'`,false);
 });
+test('provider adapter refuses unguarded application generation or uploads', async () => {
+    const fake: any = { responses: { create: async () => { throw Error('Unexpected provider call'); } }, files: { create: async () => { throw Error('Unexpected upload'); } } };
+    await assert.rejects(aiResponse(fake, { model: 'gpt-4.1', input: 'Synthetic' }, 'analysis'), (error: any) => error.code === 'AI_OPERATION_REQUIRED');
+    await assert.rejects(aiFile(fake, new File(['Synthetic'], 'synthetic.txt')), (error: any) => error.code === 'AI_OPERATION_REQUIRED');
+});
+
+function archivedLunaConclusion() {
+    return JSON.parse(readFileSync('scripts/tests/fixtures/gi01-phase1-conclusions.json', 'utf8')).pairedGI01['gpt-6-luna'];
+}
+
+test('inconsistent kickoff conclusion is settled once and never saves an assistant turn', async () => {
+    reset();
+    routeFixtures();
+    localRecords = true;
+    const aid = randomUUID(), gid = randomUUID();
+    const source = { signals: [], [RESUME_SOURCE_KEY]: textSource('Synthetic original resume') };
+    sql(`insert into public.analyses(id,user_id,career_profile_id,analysis_type,status,raw_json)values('${aid}','${A}','${P}','initial_onboarding','completed',${quote(source)});insert into public.gaps(id,analysis_id,user_id,gap_title,gap_description,priority)values('${gid}','${aid}','${A}','Synthetic scope','Synthetic',1);`);
+    const original = archivedLunaConclusion();
+    providerOutput = original;
+
+    const response = await kickoff(postBody({ gap_id: gid }));
+    assert.equal(response.status, 502, JSON.stringify(await response.clone().json()));
+    const body = await response.json();
+    assert.equal(body.data.code, 'AI_PROVIDER_INCONSISTENT_CONCLUSION');
+    assert.equal(sql(`select status from public.gap_investigations where seed_gap_id='${gid}'`), 'active');
+    assert.equal(sql(`select count(*) from public.gap_investigation_turns where investigation_id=(select id from public.gap_investigations where seed_gap_id='${gid}')`), '0');
+    assert.deepEqual(JSON.parse(sql("select steps #>> '{response:0,output_text}' from public.ai_usage_operations where route='kickoff'")), original);
+    assert.deepEqual(JSON.parse(sql("select steps #>> '{response:0,raw_output,0,content,0,text}' from public.ai_usage_operations where route='kickoff'")), original);
+    assert.deepEqual(await (await kickoff(postBody({ gap_id: gid }))).json(), body);
+    assert.equal(providerCalls, 1);
+    assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), '0');
+    assert.ok(Number(sql("select spent from public.ai_usage_buckets where category='budget'")) > 0);
+    localRecords = false;
+});
+
+for (const mode of ['direct', 'decision gate', 'turn safety cap'] as const) {
+    test(`inconsistent follow-up is rejected before assistant persistence after ${mode}`, async () => {
+        reset();
+        routeFixtures();
+        localRecords = true;
+        const aid = randomUUID(), gid = randomUUID(), iid = randomUUID(), parentId = randomUUID();
+        const previousAnswers = mode === 'turn safety cap' ? 11 : 0;
+        const context = {
+            gap: {gap_title: 'Scope'}, target: {role: 'PM', level: 'Senior'},
+            analysis: {id: aid, related_signals: []}, resume: {id: null},
+        };
+        sql(`insert into public.analyses(id,user_id,career_profile_id,analysis_type,status,raw_json)values('${aid}','${A}','${P}','initial_onboarding','completed','{}');insert into public.gaps(id,analysis_id,user_id,gap_title,gap_description,priority)values('${gid}','${aid}','${A}','Synthetic','Synthetic',1);insert into public.gap_investigations(id,user_id,career_profile_id,seed_gap_id,seed_analysis_id,context_snapshot)values('${iid}','${A}','${P}','${gid}','${aid}',${quote(context)});`);
+        if (previousAnswers > 0) {
+            sql(`insert into public.gap_investigation_turns(investigation_id,user_id,role,content,turn_index)
+                 select '${iid}','${A}',case when i%2=0 then 'assistant' else 'user' end, 'Synthetic earlier turn', i
+                 from generate_series(0,${previousAnswers * 2 - 1}) as i;`);
+        }
+        sql(`insert into public.gap_investigation_turns(id,investigation_id,user_id,role,content,turn_index)values('${parentId}','${iid}','${A}','assistant','Synthetic preceding question',${previousAnswers * 2});`);
+
+        const original = archivedLunaConclusion();
+        if (mode !== 'direct') {
+            original.action = 'ask_question';
+            original.next_question = 'Synthetic inappropriate follow-up?';
+            original.decision_state.would_next_question_change_conclusion = mode === 'turn safety cap';
+        }
+        providerOutput = original;
+
+        const request = () => postBody({ content: 'Synthetic answer', parent_turn_id: parentId });
+        const params = { params: Promise.resolve({ id: iid }) };
+        const response = await turn(request(), params);
+        assert.equal(response.status, 502, JSON.stringify(await response.clone().json()));
+        const body = await response.json();
+        assert.equal(body.data.code, 'AI_PROVIDER_INCONSISTENT_CONCLUSION');
+        assert.equal(sql(`select count(*) from public.gap_investigation_turns where investigation_id='${iid}' and role='assistant'`), String(previousAnswers + 1));
+        assert.equal(sql(`select status from public.gap_investigations where id='${iid}'`), 'active');
+        assert.deepEqual(JSON.parse(sql("select steps #>> '{response:0,output_text}' from public.ai_usage_operations where route='turn'")), original);
+        assert.deepEqual(JSON.parse(sql("select steps #>> '{response:0,raw_output,0,content,0,text}' from public.ai_usage_operations where route='turn'")), original);
+        assert.deepEqual(await (await turn(request(), params)).json(), body);
+        assert.equal(providerCalls, 1);
+        assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), '0');
+        assert.ok(Number(sql("select spent from public.ai_usage_buckets where category='budget'")) > 0);
+        localRecords = false;
+    });
+}
+
+async function recoveryFixture(failKickoff = false) {
+    reset();
+    routeFixtures();
+    localRecords = true;
+    const aid = randomUUID(), gid = randomUUID();
+    const raw = { signals: [], [RESUME_SOURCE_KEY]: textSource("PRIVATE synthetic text") };
+    sql(`insert into public.analyses(id,user_id,career_profile_id,analysis_type,status,raw_json)
+        values('${aid}','${A}','${P}','initial_onboarding','completed',${quote(raw)});
+        insert into public.gaps(id,analysis_id,user_id,gap_title,gap_description,priority)
+        values('${gid}','${aid}','${A}','Synthetic','Synthetic',1);`);
+    providerOutput = { ...investigationOutput, next_question: "Synthetic follow-up?", candidate_evidence: [] };
+    incomplete = failKickoff;
+    const first = await kickoff(postBody({ gap_id: gid }));
+    assert.equal(first.status, failKickoff ? 502 : 200, JSON.stringify(await first.clone().json()));
+    incomplete = false;
+    const id = sql(`select id from public.gap_investigations where seed_gap_id='${gid}'`);
+    assert.ok(id);
+    const last = () => sql(`select id from public.gap_investigation_turns where investigation_id='${id}' order by turn_index desc limit 1`);
+    const submit = (body: unknown) => turn(postBody(body), { params: Promise.resolve({ id }) });
+    const send = () => submit({ content: "My saved answer", parent_turn_id: last() });
+    const recover = (target: string) => submit({ recover: target });
+    return { id, gid, last, send, recover };
+}
+
+test("failed kickoff reuses the frozen investigation on explicit recovery only", async () => {
+    const { id, gid, recover } = await recoveryFixture(true);
+    assert.equal((await kickoff(postBody({ gap_id: gid }))).status, 502);
+    assert.equal(providerCalls, 1);
+    assert.equal((await recover("kickoff")).status, 200);
+    assert.equal((await recover("kickoff")).status, 200);
+    assert.equal(providerCalls, 2);
+    assert.equal(sql(`select count(*) from public.gap_investigations where seed_gap_id='${gid}'`), "1");
+    assert.equal(sql(`select count(*) from public.gap_investigation_turns where investigation_id='${id}'`), "1");
+    assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), "0");
+    assert.equal(uploads, 0);
+});
+
+test("saved answer recovers once across reload, overlapping submissions and stale retries", async () => {
+    const { id, last, send, recover } = await recoveryFixture();
+    incomplete = true;
+    const failed = await send();
+    assert.equal(failed.status, 502);
+    const message = (await failed.json()).error;
+    assert.match(message, /answer is saved/);
+    assert.doesNotMatch(message, /AI_PROVIDER|PRIVATE/);
+    const target = last();
+    incomplete = false;
+    const before = Number(sql("select spent from public.ai_usage_buckets where category='budget'"));
+    assert.ok(before > 2000);
+    fixtureUser = { id: B };
+    assert.equal((await recover(target)).status, 404);
+    fixtureUser = { id: A };
+    sql("update public.ai_usage_settings set daily_budget_microusd=0");
+    assert.equal((await recover(target)).status, 429);
+    assert.equal(providerCalls, 2);
+    sql("update public.ai_usage_settings set daily_budget_microusd=100000000");
+    const responses = await Promise.all([recover(target), recover(target)]);
+    assert.ok(responses.some(r => r.status === 200), JSON.stringify(await Promise.all(responses.map(r => r.json()))));
+    assert.equal((await recover(target)).status, 200);
+    assert.equal(providerCalls, 3);
+    assert.equal(sql(`select string_agg(role::text,',' order by turn_index) from public.gap_investigation_turns where investigation_id='${id}'`), "assistant,user,assistant");
+    assert.equal(sql(`select turn_count from public.gap_investigations where id='${id}'`), "1");
+    assert.equal(sql("select used from public.ai_usage_buckets where category='gap'"), "3");
+    assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), "0");
+    assert.equal(Number(sql("select spent from public.ai_usage_buckets where category='budget'")), before + 18);
+    assert.equal(sql("select count(*) from public.ai_usage_operations where steps#>>'{response:0,status}'='incomplete'"), "1");
+    for (const input of providerInputs) assert.match(input.input[0].content[0].text, /Do not emit commentary or extra whitespace\.$/);
+});
+
+test("ambiguous timeout retains hold and never exposes provider detail or retries", async () => {
+    const { send, last, recover } = await recoveryFixture();
+    providerFailure = true;
+    const err = await send();
+    assert.equal(err.status, 502);
+    assert.doesNotMatch(JSON.stringify(await err.json()), /Synthetic provider timeout/);
+    assert.equal((await recover(last())).status, 503);
+    assert.equal(providerCalls, 2);
+    assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), "2130000");
+});
+
+test("recovery after persistence interruption reuses successful receipt even after refresh", async () => {
+    const { send, last, recover } = await recoveryFixture();
+    failPersistenceOnce = "assistant_turn";
+    assert.equal((await send()).status, 503);
+    const response = await recover(last());
+    assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+    assert.equal(providerCalls, 2);
+    assert.equal(sql("select used from public.ai_usage_buckets where category='gap'"), "2");
+});
+
+test("second settled failure is bounded and does not append another user turn", async () => {
+    const { send, last, recover } = await recoveryFixture();
+    incomplete = true;
+    assert.equal((await send()).status, 502);
+    const target = last();
+    assert.equal((await recover(target)).status, 502);
+    assert.equal((await recover(target)).status, 409);
+    assert.equal(providerCalls, 3);
+    assert.equal(last(), target);
+    assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), "0");
+    resetProvider();
+});
+
+test("missing historical records never authorize regeneration", async () => {
+    const { send, last, recover } = await recoveryFixture();
+    incomplete = true;
+    assert.equal((await send()).status, 502);
+    sql("update public.ai_usage_operations set updated_at=clock_timestamp()-interval '25 hours' where route='turn'");
+    // Normal claim housekeeping expires only the synthetic failed receipt.
+    claim(B);
+    assert.equal((await recover(last())).status, 409);
+    assert.equal(providerCalls, 2);
+});
+
+test("saved assistant checkpoint resumes final persistence without generating again", async () => {
+    const { send, last, recover, id } = await recoveryFixture();
+    failPersistenceOnce = "investigation_update";
+    assert.equal((await send()).status, 503);
+    const target = last();
+    assert.equal((await recover(target)).status, 200);
+    assert.equal(last(), target);
+    assert.equal(sql(`select turn_count from public.gap_investigations where id='${id}'`), "1");
+    assert.equal(providerCalls, 2);
+});
+
+test("a malformed completed result allows one explicit replacement", async () => {
+    const { send, last, recover } = await recoveryFixture();
+    providerOutput = { invalid: true };
+    assert.equal((await send()).status, 502);
+    providerOutput = { ...investigationOutput, candidate_evidence: [] };
+    assert.equal((await recover(last())).status, 200);
+    assert.equal(providerCalls, 3);
+    assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), "0");
+});
+
+for (const route of ['insights', 'strategy'] as const) {
+    const get = route === 'insights' ? insightsGET : strategyGET;
+    const table = route === 'insights' ? 'insight_narratives' : 'strategy_narratives';
+    const narrative = sampleNarrative(route);
+    test(route + ' caches only the selected final response and reuses the same source hash', async () => {
+        reset(); routeFixtures(); providerOutput = narrative;
+        const first = await get();
+        assert.equal(first.status, 200);
+        assert.deepEqual((await first.json()).data, narrative);
+        assert.equal(fixtureRows[table].length, 1);
+        assert.equal(JSON.stringify(fixtureRows[table]).includes('Checking evidence.'), false);
+        assert.equal((await (await get()).json()).cached, true);
+        assert.equal(providerCalls, 1);
+        assert.match(providerInputs[0].instructions, /Do not emit commentary/);
+    });
+    test(route + ' rejects unusable content before caching while settling the receipt', async () => {
+        reset(); routeFixtures();
+        providerOutput = route === 'insights' ? { ...narrative, career_summary: '  ' } : { ...narrative, risks: [] };
+        const r = await get();
+        assert.equal(r.status, 502);
+        assert.equal(fixtureRows[table]?.length ?? 0, 0);
+        assert.equal(providerCalls, 1);
+        assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), '0');
+        assert.ok(Number(sql("select spent from public.ai_usage_buckets where category='budget'")) > 0);
+    });
+}
+test('invalid comparison score stops the batch and settles just the dispatched job', async () => {
+    reset(); resetProvider();
+    providerOutput = { company_name: 'Synthetic', core_verdict: 'Borderline', reasoning: 'Synthetic', score: 6 };
+    const r = await compare(compareRequest(3));
+    assert.equal(r.status, 502);
+    assert.equal((await r.json()).data.code, 'AI_PROVIDER_INVALID_OUTPUT');
+    assert.equal(providerCalls, 1);
+    assert.equal(sql("select used from public.ai_usage_buckets where category='other'"), '1');
+    assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), '0');
+});
+
+test('analysis cannot mark a requirement met without resume evidence or persist the rejected result', async () => {
+    reset(); resetProvider();
+    const count = () => sql("select count(*) from public.analyses");
+    const before = count();
+    providerOutput = { positioning_summary: 'Synthetic', core_verdict: 'Borderline', signals: [], gaps: [],
+        plan: { next_best_action: 'Synthetic', tasks: [] },
+        role_requirements: syntheticRequirements.map(row => ({ ...row, assessment: 'met' })) };
+    const request = () => postBody({ resume_id: R, jobDescription: 'Synthetic JD' });
+    assert.equal((await analyze(request())).status, 502);
+    assert.equal((await analyze(request())).status, 502);
+    assert.equal(count(), before);
+    assert.equal(providerCalls, 1);
+    assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), '0');
+});
+
+// Run last because this revokes the usage RPC grants for the disposable database.
 test('operational rollback pauses AI and preserves uncertain holds, receipts and private permissions', () => {
     reset();
     const key = randomUUID();
@@ -602,9 +909,4 @@ test('operational rollback pauses AI and preserves uncertain holds, receipts and
     assert.equal(sql('select count(*) from public.ai_usage_operations'), '2');
     assert.equal(sql("select count(*) from public.ai_usage_operations where steps ? 'response:0'"), '1');
     sql('set role authenticated;select * from public.ai_usage_operations', false);
-});
-test('provider adapter refuses unguarded application generation or uploads', async () => {
-    const fake: any = { responses: { create: async () => { throw Error('Unexpected provider call'); } }, files: { create: async () => { throw Error('Unexpected upload'); } } };
-    await assert.rejects(aiResponse(fake, { model: 'gpt-4.1', input: 'Synthetic' }, 'analysis'), (error: any) => error.code === 'AI_OPERATION_REQUIRED');
-    await assert.rejects(aiFile(fake, new File(['Synthetic'], 'synthetic.txt')), (error: any) => error.code === 'AI_OPERATION_REQUIRED');
 });

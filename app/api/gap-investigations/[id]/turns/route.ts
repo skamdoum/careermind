@@ -1,6 +1,8 @@
 import { existingActiveProfile } from "@/lib/gap-investigation/saved";
 import { ResumeSourceError, frozenResumeText, publicInvestigationBundle } from "@/lib/resumes/source.server";
 import { ResumeAccessError } from "@/lib/resumes/authorization";
+import { assertResumeEvidence } from "@/lib/gap-investigation/resume-evidence";
+import { assertConclusionConsistency } from "@/lib/gap-investigation/conclusion-consistency";
 import type { GapInvestigationTurnRow } from "@/lib/db/gap-investigations";
 import { withAIUsage, usageCheckpoint, persistAIRecords, usageErrorResponse, readAIInput, AIUsageError } from "@/lib/ai-usage/guard";
 import { NextResponse } from "next/server";
@@ -12,7 +14,9 @@ import {
   loadInvestigationBundle,
   persistCandidateEvidence,
 } from "@/lib/db/gap-investigations";
-import { runAgentTurn, assertAgentInputSize } from "@/lib/gap-investigation/agent";
+import { finishKickoff, generateInvestigationTurn } from "@/lib/gap-investigation/generate.server";
+import { investigationRecovery } from "@/lib/gap-investigation/recovery.server";
+import { assertAgentInputSize } from "@/lib/gap-investigation/agent";
 
 // POST /api/gap-investigations/[id]/turns
 // Body: { content: string }
@@ -33,7 +37,7 @@ export async function POST(
 
     if (userError || !user) {
       return NextResponse.json(
-        { success: false, error: userError?.message || "Unauthorized" },
+        { success: false, error: "Please sign in to continue." },
         { status: 401 }
       );
     }
@@ -41,7 +45,11 @@ export async function POST(
     const body = await readAIInput(req);
     const content =
       typeof body?.content === "string" ? body.content.trim() : "";
-    if (!content) {
+    const target = body.recover;
+    const recovering = typeof target === "string" && target.length > 0;
+    if (target !== undefined && (!recovering || body.content !== undefined || body.parent_turn_id !== undefined))
+      return NextResponse.json({ success: false, error: "Reload the investigation to continue." }, { status: 400 });
+    if (!recovering && !content) {
       return NextResponse.json(
         { success: false, error: "content is required" },
         { status: 400 }
@@ -59,12 +67,45 @@ export async function POST(
 
     frozenResumeText(liveBundle.investigation.context_snapshot, liveBundle.investigation.openai_resume_file_id);
     if(content.length>8000)throw new AIUsageError(413,"AI_INPUT_TOO_LARGE");
-    return await withAIUsage({userId:user.id,route:"turn",request:req,telemetry:{investigation_id:id,analysis_id:liveBundle.investigation.seed_analysis_id ?? undefined},input:{id,content,parent:body.parent_turn_id ?? (req.headers.has("Idempotency-Key") ? null : liveBundle.turns.at(-1)?.id)}},async()=>{
+    const last = liveBundle.turns.at(-1);
+    const stale = () => new AIUsageError(409, "AI_CONVERSATION_CHANGED");
+    if (recovering && target !== (last?.id ?? "kickoff")) {
+      // A response already appeared while another browser was recovering this exact step.
+      if ((target === "kickoff" && liveBundle.turns.length) ||
+          liveBundle.turns.some((t, i) => t.id === target && liveBundle.turns[i + 1]?.role === "assistant"))
+        return NextResponse.json({ success: true, data: publicInvestigationBundle(liveBundle) });
+      throw stale();
+    }
+    const recovery = recovering ? await investigationRecovery(liveBundle) : null;
+    if (recovery?.state === "waiting") throw new AIUsageError(429, "AI_IN_PROGRESS", 5);
+    if (recovery?.state === "uncertain") throw new AIUsageError(503, "AI_OUTCOME_UNCERTAIN");
+    if (recovery?.state === "support") throw new AIUsageError(409, "AI_RECOVERY_SUPPORT");
+    if (recovery?.state === "ready")
+      return NextResponse.json({ success: true, data: publicInvestigationBundle(liveBundle) });
+
+    const kickoff = recovering && (!last || last.turn_index === 0);
+    const answer = recovering ? liveBundle.turns.findLast(t => t.role === "user") : undefined;
+    if (recovering && !kickoff && !answer) throw stale();
+    if (!recovering && last?.role === "user" && last.content !== content) throw stale();
+    return await withAIUsage({
+      userId: user.id, route: kickoff ? "kickoff" : "turn", request: recovering ? undefined : req,
+      telemetry: { investigation_id: id, analysis_id: liveBundle.investigation.seed_analysis_id ?? undefined },
+      resume: recovery?.resume,
+      input: recovery?.input ?? {id,content,parent:body.parent_turn_id ?? (req.headers.has("Idempotency-Key") ? null : last?.id)},
+    }, async () => {
+    if (recovering) {
+      // Recheck after acquiring the per-user usage lease, before spending anything.
+      const current = await loadInvestigationBundle(id, user.id, profileId!);
+      if (!current || current.investigation.status !== "active" ||
+          (current.turns.at(-1)?.id ?? "kickoff") !== target) throw stale();
+      if (kickoff) return finishKickoff(id, user.id, current.investigation.context_snapshot, current.investigation.openai_resume_file_id);
+    }
     const bundle=await usageCheckpoint("turnContext",async()=>{
       if(Buffer.byteLength(JSON.stringify(liveBundle),"utf8")>480*1024)throw new AIUsageError(413,"AI_CONTEXT_TOO_LARGE");
-      return liveBundle;
+      return answer ? { ...liveBundle, turns: liveBundle.turns.slice(0, answer.turn_index) } : liveBundle;
     });
     const { investigation, turns, evidence } = bundle;
+    if (turns.at(-1)?.role !== "assistant" || (answer && answer.turn_index !== turns.length)) throw stale();
     if(body.parent_turn_id !== undefined && body.parent_turn_id !== [...turns].reverse().find(turn=>turn.role === "assistant")?.id) throw new AIUsageError(409,"AI_CONVERSATION_CHANGED");
 
     if (investigation.status !== "active") {
@@ -78,14 +119,14 @@ export async function POST(
     }
 
     assertAgentInputSize({context:investigation.context_snapshot,
-      transcript:[...turns,{id:"",investigation_id:investigation.id,user_id:user.id,role:"user",content,structured:null,turn_index:turns.length,created_at:""}],
+      transcript:[...turns,{id:"",investigation_id:investigation.id,user_id:user.id,role:"user",content:answer?.content ?? content,structured:null,turn_index:turns.length,created_at:""}],
       evidence,turn_count:turns.filter(t=>t.role === "user").length+1,openai_resume_file_id:investigation.openai_resume_file_id,
       is_kickoff:false,prior_dimension_coverage:latestDimensionCoverage(turns),prior_decision_state:latestDecisionState(turns)});
     // Append the user turn first — the model reads it in the next call
     // via the transcript block.
     const nextUserTurnIndex = turns.length;
 
-    const userTurn = await persistAIRecords<GapInvestigationTurnRow>("user_turn",{
+    const userTurn = answer ?? await persistAIRecords<GapInvestigationTurnRow>("user_turn",{
         investigation_id: investigation.id,
         user_id: user.id,
         role: "user",
@@ -116,9 +157,7 @@ export async function POST(
     const priorDecisionState = latestDecisionState(turns);
 
     // Run the agent iteration.
-    let agentOut;
-    try {
-      agentOut = await runAgentTurn({
+    let agentOut = await generateInvestigationTurn({
         context: investigation.context_snapshot,
         transcript: fullTranscript,
         evidence,
@@ -128,14 +167,6 @@ export async function POST(
         prior_dimension_coverage: priorCoverage,
         prior_decision_state: priorDecisionState,
       });
-    } catch (agentErr: unknown) {
-      const msg =
-        agentErr instanceof Error ? agentErr.message : "Agent turn failed";
-      return NextResponse.json(
-        { success: false, error: msg },
-        { status: 502 }
-      );
-    }
 
     // Observational repetition log (no orchestration — just telemetry).
     // Fires when the agent proposes a next question that primarily
@@ -149,16 +180,7 @@ export async function POST(
       const dim = agentOut.next_question_target_dimension;
       const prior = priorCoverage[dim];
       if (prior?.status === "resolved") {
-        console.warn(
-          "[gap-investigations] repetition: next_question targets a resolved dimension",
-          {
-            investigation_id: investigation.id,
-            turn: userTurnsSoFar,
-            dimension: dim,
-            prior_notes: prior.notes,
-            next_question: agentOut.next_question,
-          }
-        );
+        console.warn("[gap-investigations] repetition: next_question targets a resolved dimension");
       }
     }
 
@@ -187,17 +209,7 @@ export async function POST(
           ? "evidence_gap"
           : "partial_evidence";
       const existingSummary = (agentOut.conclusion?.summary ?? "").trim();
-      console.warn(
-        "[gap-investigations] gate coerced ask_question to stop_and_conclude",
-        {
-          investigation_id: investigation.id,
-          turn: userTurnsSoFar,
-          current_conclusion: cc,
-          decision_confidence: agentOut.decision_state.decision_confidence,
-          material_uncertainty: uncertainty,
-          suppressed_question: agentOut.next_question,
-        }
-      );
+      console.warn("[gap-investigations] gate coerced ask_question to stop_and_conclude");
       agentOut = {
         ...agentOut,
         action: "stop_and_conclude" as const,
@@ -250,6 +262,10 @@ export async function POST(
         },
       };
     }
+
+    assertConclusionConsistency(agentOut);
+    assertResumeEvidence(agentOut, priorDecisionState, fullTranscript,
+      frozenResumeText(investigation.context_snapshot, investigation.openai_resume_file_id));
 
     // Persist the assistant turn.
     const assistantContent =
@@ -310,8 +326,7 @@ export async function POST(
     });
   } catch (err: unknown) {
     const limited=usageErrorResponse(err); if(limited)return limited;
-    const msg =
-      err instanceof Error ? err.message : "Failed to submit turn";
+    const msg = "Could not continue the investigation. Reload to check your progress.";
     if (err instanceof ResumeAccessError || err instanceof ResumeSourceError) return NextResponse.json({ success: false, error: err.message }, { status: err.status });
     console.error("[gap-investigations] turn POST failed");
     return NextResponse.json(

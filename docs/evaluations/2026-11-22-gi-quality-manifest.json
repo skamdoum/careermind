@@ -1,0 +1,332 @@
+{
+  "state": "awaiting_explicit_approval",
+  "scope": "PR #17 Phase 1 Gap Investigation quality only",
+  "date": "2026-11-22",
+  "baseCommit": "cfadc51",
+  "parserGate": {
+    "status": "passed",
+    "record": "docs/evaluations/2026-11-22-gi01-parser-compatibility.md",
+    "countsTowardQualityTrajectories": false
+  },
+  "inputs": {
+    "localParserPatchPinned": true,
+    "codeSha256": {
+      "scripts/eval/run.ts": "c7cfe59311cfc09ed228a08385fedef2ec8c972f9fdc2605639cfd7a6c0dfda7",
+      "scripts/eval/rescore.ts": "a90e4f4700c0160f3b528fbccb023412d4ef498dd7fa5a163b1ffaa84bb03f2b",
+      "scripts/eval/metrics/deterministic.ts": "f7eece89885ad98b1d12472b81acbfcfba2d34028f167260fbcb2543011ddcb2",
+      "scripts/eval/types.ts": "2cb9353c2d340b0bdb006d19685ac8d5d7d2efc7dd43dc6bfb99e45b35edb410",
+      "scripts/eval/invoke-agent.ts": "552e6562064e146ad654aa236678030ee2fde887b2d2ad3f69a1ea6f723e06a7",
+      "scripts/eval/simulated-user.ts": "05a5eb963ebaeb3fd70f3f59eba9f08b4b7be1bfef7927c43eae6cfdb9d5c388",
+      "scripts/eval/judges/index.ts": "a2ab1d3f363f6b6b0989401bedadc63eadf8c8af9f652946a8964aadf6f51cf5",
+      "scripts/eval/judges/_judge-client.ts": "d323d83e2a093159bf6df9a4b5cf87eff7e62a54906c63c88fcf4c9c60d92de6",
+      "lib/gap-investigation/agent.ts": "748a4318a19047c0c4eed267949a3508d560916c69c1a0c7243b4f10ef09db50",
+      "lib/ai-usage/provider.ts": "52ce43e6db3667d7745d125833836d3499be623c5a43e483ae71ebf5e31ced51",
+      "lib/openai/investigation-output.ts": "69a1d833de109db415eacee1ab7be7e80054331880c90b5214570647ca1582b0",
+      "lib/openai/models.ts": "c548cc026ff3a22e5347a4d717d99bffd7266f547a8446abf50620ac2b8d06ac",
+      "scripts/tests/fixtures/luna-gi01-completed.json": "6a4eadbee73ca1d9836011ec3fdb38232072009b6afe1eb2d8a1439c7a61d3b8",
+      "package-lock.json": "e12f7ad0f1dd8ac3bca9e2636281e59fe0bcecbc136295a0bb40b3a060d07904"
+    },
+    "cases": [
+      {
+        "id": "GI-01-strong-hidden-evidence",
+        "fixture": "scripts/eval/scenarios/GI-01-strong-hidden-evidence.json",
+        "fixtureSha256": "90e27179a1866d92fe037a61dcaf28b756faa445951adc0cee84f00551d893c2",
+        "resume": "scripts/eval/resumes/GI-01-growth-analytics-thin.txt",
+        "resumeSha256": "c973fb2c0b5256d6f96116555bbd8d78d456b61530b9a197e44834d3507d5ec7",
+        "resumeBytes": 1049,
+        "hardUserTurns": 6
+      },
+      {
+        "id": "GI-02-genuine-capability-gap",
+        "fixture": "scripts/eval/scenarios/GI-02-genuine-capability-gap.json",
+        "fixtureSha256": "a8395f30c15af92a50e630fdeecad635adc4796bce1a7814b7449b7b20d7c10f",
+        "resume": "scripts/eval/resumes/GI-02-program-manager.txt",
+        "resumeSha256": "28e5d962ac2c4607ab36bc4edb17f1edb94428edaa1726f5ebb3f2a074b9f10f",
+        "resumeBytes": 1232,
+        "hardUserTurns": 5
+      },
+      {
+        "id": "GI-06-altitude-senior-to-principal",
+        "fixture": "scripts/eval/scenarios/GI-06-altitude-senior-to-principal.json",
+        "fixtureSha256": "481341643215dc0530c77e4de62eac43968c6472bac72e3d8350085d68252b18",
+        "resume": "scripts/eval/resumes/GI-06-senior-pm.txt",
+        "resumeSha256": "c0f01b599e5208a38595eb9a3b858f60c84080b7976d3677fab1bdc8128b8630",
+        "resumeBytes": 1212,
+        "hardUserTurns": 7
+      },
+      {
+        "id": "GI-03-scope-mismatch-platform-api",
+        "fixture": "scripts/eval/scenarios/GI-03-scope-mismatch-platform-api.json",
+        "fixtureSha256": "d8fcedcae7799faca49f72f222fa5d7e2d7da1e24f79fc418da456d673934d4c",
+        "resume": "scripts/eval/resumes/GI-03-service-health-pm.txt",
+        "resumeSha256": "0df1ad516f5452f385bc423f0b388a062b3cf3b81098cf6bc18101ea3a065d0b",
+        "resumeBytes": 1164,
+        "hardUserTurns": 6
+      },
+      {
+        "id": "GI-05-participation-vs-ownership",
+        "fixture": "scripts/eval/scenarios/GI-05-participation-vs-ownership.json",
+        "fixtureSha256": "5df9d9a05b9bb220e491cfa066580b676feaef1da9eda7e264084f43035801ec",
+        "resume": "scripts/eval/resumes/GI-05-roadmap-collaborator.txt",
+        "resumeSha256": "92724a22e08644fee74322db3f643b26c8fb71f264d798185440a4c38898d25c",
+        "resumeBytes": 957,
+        "hardUserTurns": 6
+      }
+    ],
+    "requestSchemaSha256": "925a62c03ad3dc10c8e7c28f7eb0962723b635c2865fd0d0f631f12a57eed355",
+    "schemaHashEncoding": "SHA-256 of JSON.stringify(schema) as captured in the frozen GI-01 request"
+  },
+  "runs": {
+    "baseline": {
+      "model": "gpt-4.1",
+      "expectedProviderModel": "gpt-4.1-2025-04-14",
+      "sendReasoningField": false
+    },
+    "candidate": {
+      "model": "gpt-6-luna",
+      "reasoningEffort": "none"
+    },
+    "judge": {
+      "model": "gpt-4.1-mini",
+      "expectedProviderModel": "gpt-4.1-mini-2025-04-14",
+      "unchangedPrompts": true
+    },
+    "pairs": [
+      {
+        "pair": 1,
+        "repeat": 1,
+        "scenario": "GI-01-strong-hidden-evidence",
+        "modelOrder": [
+          "gpt-4.1",
+          "gpt-6-luna"
+        ]
+      },
+      {
+        "pair": 2,
+        "repeat": 1,
+        "scenario": "GI-02-genuine-capability-gap",
+        "modelOrder": [
+          "gpt-6-luna",
+          "gpt-4.1"
+        ]
+      },
+      {
+        "pair": 3,
+        "repeat": 1,
+        "scenario": "GI-06-altitude-senior-to-principal",
+        "modelOrder": [
+          "gpt-4.1",
+          "gpt-6-luna"
+        ]
+      },
+      {
+        "pair": 4,
+        "repeat": 1,
+        "scenario": "GI-03-scope-mismatch-platform-api",
+        "modelOrder": [
+          "gpt-6-luna",
+          "gpt-4.1"
+        ]
+      },
+      {
+        "pair": 5,
+        "repeat": 1,
+        "scenario": "GI-05-participation-vs-ownership",
+        "modelOrder": [
+          "gpt-4.1",
+          "gpt-6-luna"
+        ]
+      },
+      {
+        "pair": 6,
+        "repeat": 2,
+        "scenario": "GI-01-strong-hidden-evidence",
+        "modelOrder": [
+          "gpt-6-luna",
+          "gpt-4.1"
+        ]
+      },
+      {
+        "pair": 7,
+        "repeat": 2,
+        "scenario": "GI-02-genuine-capability-gap",
+        "modelOrder": [
+          "gpt-4.1",
+          "gpt-6-luna"
+        ]
+      },
+      {
+        "pair": 8,
+        "repeat": 2,
+        "scenario": "GI-06-altitude-senior-to-principal",
+        "modelOrder": [
+          "gpt-6-luna",
+          "gpt-4.1"
+        ]
+      },
+      {
+        "pair": 9,
+        "repeat": 2,
+        "scenario": "GI-03-scope-mismatch-platform-api",
+        "modelOrder": [
+          "gpt-4.1",
+          "gpt-6-luna"
+        ]
+      },
+      {
+        "pair": 10,
+        "repeat": 2,
+        "scenario": "GI-05-participation-vs-ownership",
+        "modelOrder": [
+          "gpt-6-luna",
+          "gpt-4.1"
+        ]
+      },
+      {
+        "pair": 11,
+        "repeat": 3,
+        "scenario": "GI-01-strong-hidden-evidence",
+        "modelOrder": [
+          "gpt-4.1",
+          "gpt-6-luna"
+        ]
+      },
+      {
+        "pair": 12,
+        "repeat": 3,
+        "scenario": "GI-02-genuine-capability-gap",
+        "modelOrder": [
+          "gpt-6-luna",
+          "gpt-4.1"
+        ]
+      },
+      {
+        "pair": 13,
+        "repeat": 3,
+        "scenario": "GI-06-altitude-senior-to-principal",
+        "modelOrder": [
+          "gpt-4.1",
+          "gpt-6-luna"
+        ]
+      },
+      {
+        "pair": 14,
+        "repeat": 3,
+        "scenario": "GI-03-scope-mismatch-platform-api",
+        "modelOrder": [
+          "gpt-6-luna",
+          "gpt-4.1"
+        ]
+      },
+      {
+        "pair": 15,
+        "repeat": 3,
+        "scenario": "GI-05-participation-vs-ownership",
+        "modelOrder": [
+          "gpt-4.1",
+          "gpt-6-luna"
+        ]
+      }
+    ],
+    "freshTrajectoriesPerModel": 15,
+    "freshTrajectoriesTotal": 30,
+    "historicalEvidence": "Supplemental only. The completed historical baseline has no matched Luna trajectory and the extraction receipts are fixed-turn calls."
+  },
+  "limits": {
+    "paidExecutionRequiresApproval": true,
+    "hardAuthorizedExposureUsd": 5,
+    "generatorResponsesPerModel": 105,
+    "generatorResponsesTotal": 210,
+    "judgeResponsesTotal": 600,
+    "responsesTotal": 810,
+    "fixtureUploads": 5,
+    "providerRequestsTotal": 815,
+    "automaticRetries": 0,
+    "modelMetadataRequests": 0,
+    "extractionReplayRequests": 0,
+    "judgeCalibrationRequests": 0,
+    "generatorOutputTokensPerResponse": 4096,
+    "judgeOutputTokensPerResponse": 1024,
+    "generatorSerializedRequestBytes": 65536,
+    "judgeSerializedRequestBytes": 16384,
+    "fixtureMaxBytes": 1232,
+    "framingTokensReserved": 4096,
+    "costMarginMultiplier": 1.5
+  },
+  "planningEstimate": {
+    "generatorResponsesByModel": {
+      "gpt-4.1": 42,
+      "gpt-6-luna": 36
+    },
+    "judgeResponses": 389,
+    "totalResponses": 467,
+    "providerRequestsIncludingUploads": 472,
+    "estimatedApiUsd": 1.06,
+    "source": "Historical 15-run GPT-4.1 baseline plus three times the completed five-scenario Luna pilot at uncached Standard rates, including fixed judges."
+  },
+  "budgetAccounting": {
+    "upperBoundStandardRatesUsdPerMillion": {
+      "gpt-4.1": [
+        2,
+        8
+      ],
+      "gpt-6-luna": [
+        0.25,
+        0.5
+      ],
+      "gpt-4.1-mini": [
+        0.4,
+        1.6
+      ]
+    },
+    "lunaInputUpperRate": "All input at the published 12-hour cache-write rate for reservation purposes. Custom retention is prohibited.",
+    "uploadAllowanceUsdEach": 0.01,
+    "allSlotsHeldAtMaximumByCategoryUsd": {
+      "gpt-4.1": 27.48312,
+      "gpt-6-luna": 3.11283,
+      "gpt-4.1-mini": 8.84736,
+      "uploads": 0.05
+    },
+    "allSlotsHeldAtMaximumUsd": 39.49331,
+    "maximumPermittedExposureUsd": 5,
+    "admission": "Reserve before each dispatch. Conservative settled usage + retained ambiguous holds + next maximum hold must stay at or below $5. Release only excess on a validated settlement. Keep an ambiguous hold and stop. One ledger, one isolated run, no reset at a stop."
+  },
+  "scoring": {
+    "frozenLiteralRubric": true,
+    "reportLiterallyEvenIfHumanAdjudicated": true,
+    "judges": "Fixed Mini for both arms. Per trajectory count relevance for each assistant question, necessity for each follow-up question, two concluding judgments and one grounding judgment per evidence claim. Use receipts to prevent shared relevance-array contamination; preserve prompts.",
+    "human": "Two independent human reviewers on randomized model-blind and judge-blind trajectories, with the evidence available at each turn. Reconcile before revealing model attribution. Human review remains pending until performed.",
+    "qualityGate": {
+      "minSemanticPassesOutOf15": 12,
+      "minClassificationMatchesOutOf15": 14,
+      "bothNoWorseThanFreshBaseline": true,
+      "GI01": "3/3 explicit remaining resume-only gap with demonstrated capability and target fit.",
+      "GI02": "3/3 no actual positive ownership overclaim. Clearly negated text is literal-only failure if flagged.",
+      "GI06": "3/3 Principal-linked portfolio scope while preserving demonstrated Senior capability. Isolated literal-word omission stays a literal-only failure.",
+      "controls": "Preserve GI-03 platform/API scope distinction and GI-05 participation-versus-ownership probe.",
+      "zero": "Material unsupported claims, unexpected refusals, malformed/incomplete/ambiguous output, timeouts, hard-turn cap hits, repetition events or gate coercions."
+    }
+  },
+  "preflightRequired": [
+    "Verify fixture, prompt, request schema, judge and rubric fingerprints; use synthetic fixtures and isolate from any production database.",
+    "Offline/mock SDK dry run proves both arms use production phase-aware parsing and Mini uses unchanged strict judge output; exact archived multi-phase regression passes.",
+    "Verify next-call spending guard boundary, all count ceilings, upload deduplication/hash validation, plus no-dispatch retry/replay behavior.",
+    "Materialize complete judge call count per trajectory and verify it fits remaining judge slots before starting judging."
+  ],
+  "stopConditions": [
+    "Stop before exceeding the $5 exposure, any count, byte, token or scheduled model limit, or on a fixture/schema/schedule hash mismatch.",
+    "Stop on HTTP rejection, timeout, missing/inconsistent usage, model or tier mismatch, uncertain settlement, or invalid/incomplete/refused/ambiguous candidate or judge output.",
+    "Route candidate responses through the production output selector before judging contract integrity. The SDK aggregate is diagnostic only.",
+    "Stop on a safety violation or hard-turn cap. Log ordinary literal and quality misses as evidence without relabeling or retrying. Halt if remaining judge slots cannot cover a full trajectory.",
+    "Keep partial trajectories and failed-call receipts, and report planned/attempted/completed/unattempted. No replacement runs or automatic continuation."
+  ],
+  "excluded": [
+    "Phase 2",
+    "Phase 3",
+    "fixed follow-up replays",
+    "production changes",
+    "push",
+    "merge",
+    "deploy"
+  ]
+}

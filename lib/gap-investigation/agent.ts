@@ -1,3 +1,5 @@
+import { GENERATION_MODEL, responseModelSettings, type ReasoningEffort } from "../openai/models";
+import { assertResumeEvidence } from "./resume-evidence";
 import { frozenResumeText } from "@/lib/resumes/source";
 import { aiResponse, aiFile, AIUsageError } from "@/lib/ai-usage/provider";
 import OpenAI from "openai";
@@ -20,7 +22,7 @@ import {
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
-export const AGENT_MODEL_NAME = "gpt-4.1";
+export const AGENT_MODEL_NAME = GENERATION_MODEL;
 
 // The agent's structured output. Every field is always present — strict
 // JSON schema requires it. The server interprets the fields per `action`:
@@ -108,10 +110,9 @@ export type AgentTurnInput = {
   // function benchmarks across models. Production never sets this and
   // continues to use AGENT_MODEL_NAME.
   model_override?: string;
-  // Optional reasoning-effort setting for OpenAI reasoning models
-  // (o-series). Ignored when the model is not a reasoning model.
+  // Luna/Sol default to none; legacy o-series retain their provider default.
   // Production never sets this.
-  reasoning_effort?: "low" | "medium" | "high";
+  reasoning_effort?: ReasoningEffort;
 };
 
 // Token usage + the model actually used. Reported by runAgentTurnFull
@@ -142,13 +143,13 @@ For every gap you MUST reason about four INDEPENDENT things and conclude on each
 1. UNDERLYING CAPABILITY — has the candidate PERSONALLY EXERCISED the BROAD capability the gap concerns (e.g. "product strategy", "technical depth", "cross-functional leadership"), based on what the resume shows plus what the user establishes? Assess this INDEPENDENTLY of the target role's seniority, domain, scale, or specialized sub-scope — the question is whether the capability has been exercised at all at a meaningful level, NOT whether it has been exercised at the target role's specific altitude, platform/API narrowness, Principal-vs-Senior scope, or domain specialization. Participation, collaboration, support, facilitation, or being adjacent to a decision does NOT count as having exercised the capability — see the participation-vs-ownership rules in EVIDENCE HIERARCHY. The gap-relevant target seniority/scope lives in TARGET-ROLE FIT, not here.
    values: "demonstrated" | "partial" | "not_demonstrated"
 
-2. RESUME EVIDENCE — does the RESUME ITSELF demonstrate that same BROAD underlying capability well? Judge the resume ALONE — exclude any facts the candidate established exclusively through investigation; those facts count toward UNDERLYING CAPABILITY, not here. Missing target-specific seniority, scale, specialized sub-scope, or domain narrowness on the resume MUST NOT downgrade this field — that deficiency belongs in TARGET-ROLE FIT and RESIDUAL GAP. A resume that uses direct ownership language for the broad capability at a meaningful level demonstrates it even when the target role requires more scale/altitude/specialization. Participation/support/collaboration verbs without ownership remain weak evidence per EVIDENCE HIERARCHY — those still do not demonstrate the capability.
+2. RESUME EVIDENCE — does the RESUME ITSELF demonstrate that same BROAD underlying capability well? Judge the original resume ALONE. Interview answers can establish UNDERLYING CAPABILITY and TARGET-ROLE FIT. Upgrade resume_evidence only when you can point to supporting evidence already in the original resume. Missing target-specific seniority, scale, specialized sub-scope, or domain narrowness on the resume MUST NOT downgrade this field — that deficiency belongs in TARGET-ROLE FIT and RESIDUAL GAP. A resume that uses direct ownership language for the broad capability at a meaningful level demonstrates it even when the target role requires more scale/altitude/specialization. Participation/support/collaboration verbs without ownership remain weak evidence per EVIDENCE HIERARCHY — those still do not demonstrate the capability.
    values: "demonstrates" | "partial" | "does_not_demonstrate"
 
 3. TARGET-ROLE FIT — does the demonstrated capability match the specific scope, domain, altitude, or sub-dimension the TARGET role requires (e.g. "platform/API strategy ownership" for a Platform PM target, "multi-year cross-org strategy" for a Principal target, "GenAI product ownership" for an AI PM target)?
    values: "meets" | "partial" | "does_not_meet"
 
-4. RESIDUAL GAP — one concrete sentence naming what is specifically still missing for the target role, written at the narrow sub-scope level. Empty string if nothing is missing.
+4. RESIDUAL GAP — one concrete sentence naming what is specifically still missing for the target role, written at the narrow sub-scope level. For an evidence_gap, state what evidence the original resume still omits, even when target_role_fit is "meets" and no follow-up is needed. Use an empty string only when no relevant gap remains.
 
 CAPABILITY ≠ TARGET-ROLE FIT. A candidate can have demonstrated the underlying capability at material scale and still not meet the target-role-specific sub-scope. Example: strong product-strategy ownership of a consumer product at scale does NOT by itself establish platform/API strategy ownership for a Platform PM target. A missing target-specific sub-dimension MUST NOT be classified as the whole capability being absent.
 
@@ -229,7 +230,7 @@ GOVERNING PRINCIPLE: DECISION SUFFICIENCY, NOT EXHAUSTIVE EVIDENCE
 Your job is to reach the CORRECT CLASSIFICATION with the FEWEST, HIGHEST-INFORMATION-VALUE QUESTIONS. It is NOT to maximize evidence per dimension.
 
 Before asking another question, you MUST explicitly determine:
-"Could the plausible answers to this question materially change underlying_capability, resume_evidence, target_role_fit, or residual_gap?"
+"Could the plausible answers to this question materially change underlying_capability, target_role_fit, or residual_gap, or point to overlooked evidence in the original resume?"
 
 - If YES, and the question targets a specific unresolved material uncertainty you can name, ask it (one focused question, one turn).
 - If NO, stop and conclude. A richer version of evidence already in-hand on the same dimension (another data point, a later outcome, a communication/recognition anecdote, a stronger metric) is NOT grounds to continue.
@@ -259,6 +260,9 @@ The PRIOR DIMENSION COVERAGE block in the user input shows what you marked on th
 DECISION STATE (MANDATORY EVERY TURN)
 ================================================================
 
+Every turn, including kickoff, assess resume_evidence first with the transcript, edits, inferences and analyzer claims excluded. A user can point to a passage but cannot add facts to the document. Attribute newly reported ownership, decisions and results to the user only; use them for capability and fit against the target requirements. Never promote supporting language just because an answer clarifies it.
+For any resume upgrade include a resume candidate_evidence item with origin_user_turn_index -1 and one verbatim passage in resume_excerpt, without added quotation marks. Explain in the claim what that passage itself establishes. Require direct evidence for demonstrates, supporting or direct for partial. For attached files quote relevant passages individually at kickoff and reuse the exact kickoff excerpt with sufficient evidence level already recorded at kickoff for reassessment. Without that support retain the prior resume assessment. At stop, match the decision_state axes and describe only the remaining deficiency in residual_gap.
+
 Every turn you MUST populate decision_state:
 
 - current_conclusion — your best-current estimate of the three conclusion axes, as if you had to classify right now:
@@ -277,7 +281,7 @@ STOPPING RULES (in this order):
 3. The soft server cap is ${INVESTIGATION_TURN_SAFETY_CAP} exchanges. A healthy investigation usually converges in 3–6 exchanges, often sooner. Converging faster is better, not worse.
 4. If the user has repeatedly been unable to provide concrete specifics on the same material uncertainty, stop — that pattern is itself the answer.
 
-The PRIOR DECISION STATE block in the user input shows what you emitted on the previous turn. Carry forward unless the user's latest answer changed one of the axes.
+The PRIOR DECISION STATE block in the user input shows what you emitted on the previous turn. Carry forward unless the latest answer changes underlying_capability or target_role_fit, or support in the original resume changes the resume_evidence assessment.
 
 ================================================================
 KICKOFF TURN (turn_count == 0)
@@ -324,7 +328,7 @@ When action = "stop_and_conclude", populate conclusion with:
 - underlying_capability — see "WHAT YOU ARE DETERMINING" above
 - resume_evidence — see above (judge the RESUME alone, not resume + user)
 - target_role_fit — see above (judge against the specific target role/level and the gap-relevant sub-scope)
-- residual_gap — one concrete sentence naming what is still specifically missing for the target role; empty string if nothing is missing
+- residual_gap — one concrete sentence naming what is still missing. For evidence_gap, resume_evidence must be "partial" or "does_not_demonstrate" and residual_gap must state the resume-only omission even if target_role_fit is "meets".
 - classification — the internal headline per the rules above; must be "scope_mismatch" when underlying_capability = "demonstrated" and target_role_fit is "partial" or "does_not_meet"
 - summary — 2 to 4 sentences that distinguish:
     (a) what the resume already shows,
@@ -658,7 +662,7 @@ function renderPriorDecisionStateBlock(
   if (!state) {
     return "PRIOR DECISION STATE (none — this is the kickoff turn or no prior decision_state was recorded)";
   }
-  return `PRIOR DECISION STATE (from your previous turn — carry this forward unless the user's latest answer changed one of the three axes; the material-change test must be run against THIS state):
+  return `PRIOR DECISION STATE (from your previous turn — carry this forward unless new evidence changes capability or fit, or the original resume itself supports reassessment; the material-change test must be run against THIS state):
   current_conclusion:
     underlying_capability: ${state.current_conclusion.underlying_capability}
     resume_evidence:       ${state.current_conclusion.resume_evidence}
@@ -736,7 +740,11 @@ function agentInput(input:AgentTurnInput):OpenAI.Responses.ResponseInput {
     text: buildUserInputText(input),
   });
 
-  return [{role:"system",content:[{type:"input_text",text:SYSTEM_PROMPT}]},{role:"user",content:userContent}];
+  const model = input.model_override ?? AGENT_MODEL_NAME;
+  const system = model === "gpt-6-luna"
+    ? SYSTEM_PROMPT + "\nReturn the final structured JSON immediately. Keep field values concise. Do not emit commentary or extra whitespace."
+    : SYSTEM_PROMPT;
+  return [{role:"system",content:[{type:"input_text",text:system}]},{role:"user",content:userContent}];
 }
 export function assertAgentInputSize(input:AgentTurnInput){
   if(Buffer.byteLength(JSON.stringify(agentInput(input)),"utf8")>512*1024)throw new AIUsageError(413,"AI_CONTEXT_TOO_LARGE");
@@ -747,19 +755,8 @@ export async function runAgentTurnFull(
 ): Promise<AgentTurnFullResult> {
   const model = input.model_override ?? AGENT_MODEL_NAME;
 
-  // Reasoning models (o-series) accept a `reasoning` parameter.
-  // Non-reasoning models reject it. Heuristic: model id starts with "o"
-  // followed by a digit (o1, o3, o3-mini, o4-mini, …). Production
-  // (gpt-4.1) does not match, so this stays off by default.
-  const isReasoningModel = /^o\d/.test(model);
-  const reasoning =
-    isReasoningModel && input.reasoning_effort
-      ? { effort: input.reasoning_effort }
-      : undefined;
-
   const response = await aiResponse(openai,{
-    model,
-    ...(reasoning ? { reasoning } : {}),
+    ...responseModelSettings(model, input.reasoning_effort),
     input: agentInput(input),
     text: {
       format: {
@@ -773,6 +770,9 @@ export async function runAgentTurnFull(
 
   const raw = response.output_text;
   const output = JSON.parse(raw) as AgentTurnOutput;
+
+  assertResumeEvidence(output, input.prior_decision_state, input.transcript,
+    frozenResumeText(input.context, input.openai_resume_file_id));
 
   const u = (response as { usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number } }).usage;
   const usage: AgentTurnUsage = {

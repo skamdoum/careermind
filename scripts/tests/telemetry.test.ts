@@ -169,7 +169,7 @@ test("analysis correlation failure cannot change successful persistence", async 
 });
 test("incomplete response records usage without declaring provider completion", async () => {
   rows.clear();
-  await providerContext.run(context(), () => aiResponse({ responses: { create: async () => ({ ...receipt, status: "incomplete" }) } }, { model: "gpt-4.1", input: "" }, "analysis"));
+  await assert.rejects(providerContext.run(context(), () => aiResponse({ responses: { create: async () => ({ ...receipt, status: "incomplete" }) } }, { model: "gpt-4.1", input: "" }, "analysis")), { code: "AI_PROVIDER_INCOMPLETE" });
   const row = [...rows.values()][0];
   assert.equal(row.outcome, "incomplete"); assert.equal(row.estimated_cost_nanousd, 1_800_000);
 });
@@ -183,5 +183,13 @@ for (const [status, outcome] of [[429, "rejected"], [undefined, "unknown"]] as c
     const row = [...rows.values()][0];
     assert.equal(row.outcome, outcome); assert.equal(row.estimated_cost_nanousd, null);
     assert.equal(JSON.stringify(row).includes("PRIVATE"), false);
+  });
+}
+
+for (const [model, expected] of [["gpt-6-luna", 121400], ["gpt-6-sol", 2428000]] as const) {
+  test(`new model telemetry prices ${model} without changing historical rates`, () => {
+    const event = providerEvent({ ...base, model, usage: { input_tokens: 1000, output_tokens: 50, input_tokens_details: { cached_tokens: 40 } } });
+    assert.equal(event.estimated_cost_nanousd, expected);
+    assert.equal(event.pricing_version, "gpt6-standard-2026-11-15-v1");
   });
 }

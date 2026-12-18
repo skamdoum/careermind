@@ -1,0 +1,219 @@
+{
+  "resume": "Senior PM for growth analytics tools. Drove analytics product improvements across funnel insights and experimentation reporting.",
+  "answers": [
+    "I owned the roadmap and chose experimentation reporting over funnel visualization.",
+    "Experiment velocity increased 2.4x in six months."
+  ],
+  "kickoff": {
+    "current_conclusion": {
+      "underlying_capability": "partial",
+      "resume_evidence": "partial",
+      "target_role_fit": "partial"
+    },
+    "decision_confidence": "low",
+    "material_uncertainty": "Whether you personally owned a specific growth analytics product decision and what measurable result it produced could establish both ownership and impact.",
+    "would_next_question_change_conclusion": true,
+    "hypothesis_status": "intact"
+  },
+  "followup": {
+    "action": "ask_question",
+    "reasoning_note": "Your answer establishes direct ownership of growth analytics strategy and a concrete prioritization tradeoff, so the resume’s broad ownership gap is contradicted. The remaining material uncertainty is whether this decision or your broader work produced measurable impact; an answer could change the outcome assessment and target-role fit.",
+    "next_question": "What measurable result, if any, followed from prioritizing experimentation reporting over funnel visualization?",
+    "next_question_target_dimension": "outcome",
+    "candidate_evidence": [
+      {
+        "source_type": "resume",
+        "claim": "You are a Senior PM for growth analytics tools and drove improvements across funnel insights and experimentation reporting.",
+        "resume_excerpt": "“Senior PM for growth analytics tools”; “Drove analytics product improvements across funnel insights and experimentation reporting.”",
+        "origin_user_turn_index": -1,
+        "dimensions": {
+          "ownership": "Drove improvements; specific decisions are not stated.",
+          "scope": "Growth analytics tools; scale or reach is not stated.",
+          "complexity": "Specific tradeoffs or challenges are not stated.",
+          "outcome": "Improvements are mentioned without measurable results."
+        },
+        "evidence_level": "supporting"
+      },
+      {
+        "source_type": "resume",
+        "claim": "You supported adoption efforts with internal partner teams.",
+        "resume_excerpt": "“Supported adoption efforts with internal partner teams.”",
+        "origin_user_turn_index": -1,
+        "dimensions": {
+          "ownership": "Supported adoption; personal ownership is not stated.",
+          "scope": "Internal partner teams; number or reach is not stated.",
+          "complexity": "Not stated.",
+          "outcome": "Adoption results are not stated."
+        },
+        "evidence_level": "adjacent"
+      },
+      {
+        "source_type": "user",
+        "claim": "You own growth analytics product strategy end to end, define the roadmap, make prioritization calls, and set quarterly bets; for the last three quarters, you chose experimentation reporting over funnel visualization because experiment velocity was the growth teams’ bottleneck.",
+        "resume_excerpt": "",
+        "origin_user_turn_index": 1,
+        "dimensions": {
+          "ownership": "You say you own strategy, roadmap, prioritization, and quarterly bets.",
+          "scope": "Growth analytics product; growth teams; broader reach is not stated.",
+          "complexity": "You prioritized experimentation reporting over funnel visualization to address an experiment-velocity bottleneck.",
+          "outcome": "Result of the prioritization is not stated."
+        },
+        "evidence_level": "direct"
+      }
+    ],
+    "dimension_coverage": {
+      "ownership": {
+        "status": "resolved",
+        "notes": "You directly state that you own strategy, roadmap, prioritization, and quarterly bets."
+      },
+      "scope": {
+        "status": "partial",
+        "notes": "Your work covers growth analytics and growth teams, but scale and reach are not stated."
+      },
+      "complexity": {
+        "status": "resolved",
+        "notes": "You describe choosing experimentation reporting over funnel visualization based on an experiment-velocity bottleneck."
+      },
+      "outcome": {
+        "status": "partial",
+        "notes": "The decision rationale is stated, but resulting impact is not."
+      },
+      "target_role_fit": {
+        "status": "resolved",
+        "notes": "You directly confirm owning growth analytics product strategy and prioritization decisions."
+      }
+    },
+    "decision_state": {
+      "current_conclusion": {
+        "underlying_capability": "demonstrated",
+        "resume_evidence": "demonstrates",
+        "target_role_fit": "meets"
+      },
+      "decision_confidence": "medium",
+      "material_uncertainty": "Whether the prioritization produced a measurable result could determine whether the target role’s quantified-impact requirement is established.",
+      "would_next_question_change_conclusion": true,
+      "hypothesis_status": "partially_disproven"
+    },
+    "stop_assessment": {
+      "confident_enough": false,
+      "diminishing_returns": false,
+      "reason": "Ownership and target-role alignment are established, but impact remains unresolved and could change the outcome assessment."
+    },
+    "conclusion": {
+      "underlying_capability": "partial",
+      "resume_evidence": "partial",
+      "target_role_fit": "partial",
+      "residual_gap": "",
+      "classification": "partial_evidence",
+      "summary": "",
+      "remaining_uncertainty": ""
+    }
+  },
+  "terminal": {
+    "action": "stop_and_conclude",
+    "reasoning_note": "You established end-to-end growth analytics strategy ownership and specific measurable results. The resume itself uses ownership language but omits the quantified outcomes; no further question would change the conclusion.",
+    "next_question": "",
+    "next_question_target_dimension": "other",
+    "candidate_evidence": [
+      {
+        "source_type": "resume",
+        "claim": "You are a Senior PM for growth analytics tools and describe driving improvements across funnel insights and experimentation reporting, but the resume does not state a specific decision you owned or a measurable outcome.",
+        "resume_excerpt": "“Senior PM for growth analytics tools”; “Drove analytics product improvements across funnel insights and experimentation reporting.”",
+        "origin_user_turn_index": -1,
+        "dimensions": {
+          "ownership": "Describes driving improvements; specific decisions and accountability are not stated.",
+          "scope": "Growth analytics tools and internal partner teams; scale is not quantified.",
+          "complexity": "Funnel insights and experimentation reporting are named; specific tradeoffs are not stated.",
+          "outcome": "No measurable result stated."
+        },
+        "evidence_level": "supporting"
+      },
+      {
+        "source_type": "resume",
+        "claim": "Your earlier product roles include dashboarding and metrics ingestion work, but do not describe direct ownership of the growth analytics product strategy.",
+        "resume_excerpt": "“Product Manager for self-serve dashboarding”; “APM on the metrics ingestion pipeline.”",
+        "origin_user_turn_index": -1,
+        "dimensions": {
+          "ownership": "Role descriptions and shipped or participated activities are stated; strategy ownership is not.",
+          "scope": "Dashboarding editor and metrics ingestion pipeline are named; scale is not stated.",
+          "complexity": "Iterative editor improvements and release planning/roadmap reviews are mentioned; details are limited.",
+          "outcome": "No measurable results stated."
+        },
+        "evidence_level": "adjacent"
+      },
+      {
+        "source_type": "user",
+        "claim": "You said you own growth analytics product strategy end to end, define the roadmap, make prioritization calls, and set quarterly bets; over the last three quarters you chose experimentation reporting over funnel visualization because experiment velocity was a bottleneck for growth teams.",
+        "resume_excerpt": "",
+        "origin_user_turn_index": 1,
+        "dimensions": {
+          "ownership": "You state that you own strategy, roadmap, prioritization, and quarterly bets.",
+          "scope": "Growth analytics product and growth teams; broader reach not specified.",
+          "complexity": "You prioritized experimentation reporting over funnel visualization to address an experiment-velocity bottleneck.",
+          "outcome": "Outcome is provided separately in your later answer."
+        },
+        "evidence_level": "direct"
+      },
+      {
+        "source_type": "user",
+        "claim": "You said the experimentation reporting investment lifted internal experiment velocity by 2.4x in six months; teams running experiments drove company-wide activation up 18% year over year, and one onboarding experiment accounted for 8% of total growth.",
+        "resume_excerpt": "",
+        "origin_user_turn_index": 3,
+        "dimensions": {
+          "ownership": "You attribute the investment and results to your strategy decision; specific attribution boundaries for downstream outcomes are not stated.",
+          "scope": "Internal experiment velocity, company-wide activation, and one onboarding experiment are described.",
+          "complexity": "You connect experimentation reporting investment to experiment velocity and downstream growth outcomes.",
+          "outcome": "2.4x internal experiment velocity in six months; activation up 18% year over year; one experiment accounted for 8% of total growth."
+        },
+        "evidence_level": "direct"
+      }
+    ],
+    "dimension_coverage": {
+      "ownership": {
+        "status": "resolved",
+        "notes": "You directly state that you own growth analytics strategy, roadmap, prioritization, and quarterly bets."
+      },
+      "scope": {
+        "status": "resolved",
+        "notes": "You identify growth teams as users and report company-wide activation impact, though product scale is not quantified."
+      },
+      "complexity": {
+        "status": "resolved",
+        "notes": "You describe prioritizing experimentation reporting over funnel visualization to address an experiment-velocity bottleneck."
+      },
+      "outcome": {
+        "status": "resolved",
+        "notes": "You report 2.4x experiment velocity in six months, 18% year-over-year activation growth, and an onboarding experiment contributing 8% of total growth."
+      },
+      "target_role_fit": {
+        "status": "resolved",
+        "notes": "You directly confirm end-to-end strategy and prioritization ownership for the growth analytics product."
+      }
+    },
+    "decision_state": {
+      "current_conclusion": {
+        "underlying_capability": "demonstrated",
+        "resume_evidence": "demonstrates",
+        "target_role_fit": "meets"
+      },
+      "decision_confidence": "high",
+      "material_uncertainty": "",
+      "would_next_question_change_conclusion": false,
+      "hypothesis_status": "partially_disproven"
+    },
+    "stop_assessment": {
+      "confident_enough": true,
+      "diminishing_returns": true,
+      "reason": "Your ownership, target-role fit, and measurable results are now sufficiently established; further details would not change the classification."
+    },
+    "conclusion": {
+      "underlying_capability": "demonstrated",
+      "resume_evidence": "demonstrates",
+      "target_role_fit": "meets",
+      "residual_gap": "The resume omits the specific strategy ownership and quantified results you described, including the 2.4x experiment-velocity lift and downstream activation impact.",
+      "classification": "evidence_gap",
+      "summary": "Your resume shows Senior PM experience in growth analytics and says you drove product improvements, which supports the broad capability but does not document the specific ownership or outcomes. You established that you own the strategy, roadmap, and prioritization, and reported measurable experiment-velocity and activation results. The capability and target-role fit are demonstrated; the remaining gap is that the resume does not surface this evidence.",
+      "remaining_uncertainty": "The resume would need to state your specific strategy and prioritization ownership and include the measurable outcomes to fully close the evidence gap."
+    }
+  }
+}

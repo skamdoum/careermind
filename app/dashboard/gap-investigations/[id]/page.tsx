@@ -7,6 +7,8 @@ import PageHeader from "@/app/components/ui/PageHeader";
 import { loadInvestigationBundle } from "@/lib/db/gap-investigations";
 import type { InvestigationBundle } from "@/lib/db/gap-investigations";
 import InvestigationClient from "./investigation-client";
+import { investigationRecovery } from "@/lib/gap-investigation/recovery.server";
+import RecoveryControl from "./recovery-control";
 import SessionIdentity from "../session-identity";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +61,7 @@ export default async function GapInvestigationPage({ params }: PageProps) {
     );
   }
 
+  const recovery = await investigationRecovery(bundle).then(result => result.state).catch(() => "support" as const);
   bundle = publicInvestigationBundle(bundle);
   const { investigation } = bundle;
   const gap = investigation.context_snapshot?.gap;
@@ -88,11 +91,13 @@ export default async function GapInvestigationPage({ params }: PageProps) {
       </div>
 
       {bundle.turns.some(turn => turn.role === "assistant" && turn.turn_index === 0) ? (
-        <InvestigationClient key={investigation.id} initialBundle={bundle} />
+        <InvestigationClient key={investigation.id} initialBundle={bundle} recovery={recovery} />
       ) : (
         <div role="alert" className="space-y-2 text-[13px]">
           <SessionIdentity investigation={{ ...investigation, saved_answer_count: bundle.turns.filter(turn => turn.role === "user").length }} />
-          <p>{INITIALIZATION_ERROR}</p>
+          {investigation.status === "active"
+            ? <RecoveryControl id={id} target="kickoff" state={recovery} />
+            : <p>{INITIALIZATION_ERROR}</p>}
           <a className="underline" href={`/dashboard/gap-investigations/${id}`}>Reload investigation</a>
         </div>
       )}

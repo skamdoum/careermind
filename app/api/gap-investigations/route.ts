@@ -2,19 +2,16 @@ import { ResumeSourceError, analysisSource, verifyStoredSource, sourceError } fr
 import { withAIUsage, usageCheckpoint, persistAIRecords, usageErrorResponse, readAIInput } from "@/lib/ai-usage/guard";
 import { downloadOwnedResume } from "@/lib/resumes/download.server";
 import { ResumeAccessError } from "@/lib/resumes/authorization";
+import { finishKickoff } from "@/lib/gap-investigation/generate.server";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { existingActiveProfile, readSavedInvestigations, investigationsForGap, hasInitialAssistantTurn, INITIALIZATION_ERROR } from "@/lib/gap-investigation/saved";
 import {
   AGENT_MODEL_NAME,
   assertAgentInputSize,
-  runAgentTurn,
   uploadResumeFileForInvestigation,
 } from "@/lib/gap-investigation/agent";
-import {
-  InvestigationContextSnapshot,
-  persistCandidateEvidence,
-} from "@/lib/db/gap-investigations";
+import type { InvestigationContextSnapshot } from "@/lib/db/gap-investigations";
 
 // POST /api/gap-investigations
 // Body: { gap_id: string }
@@ -33,7 +30,7 @@ export async function POST(req: Request) {
 
     if (userError || !user) {
       return NextResponse.json(
-        { success: false, error: userError?.message || "Unauthorized" },
+        { success: false, error: "Please sign in to start an investigation." },
         { status: 401 }
       );
     }
@@ -63,7 +60,7 @@ export async function POST(req: Request) {
 
     if (gapErr) {
       return NextResponse.json(
-        { success: false, error: gapErr.message },
+        { success: false, error: "Could not load this gap." },
         { status: 500 }
       );
     }
@@ -88,7 +85,7 @@ export async function POST(req: Request) {
 
     if (analysisErr) {
       return NextResponse.json(
-        { success: false, error: analysisErr.message },
+        { success: false, error: "Could not load the analysis." },
         { status: 500 }
       );
     }
@@ -226,84 +223,12 @@ export async function POST(req: Request) {
         turn_count: 0,
       });
 
-    // Run the kickoff agent turn — reads the resume, extracts initial
-    // resume-source evidence, produces the opening question.
-    let agentOut;
-    try {
-      agentOut = await runAgentTurn({
-        context: contextSnapshot,
-        transcript: [],
-        evidence: [],
-        turn_count: 0,
-        openai_resume_file_id: openaiResumeFileId,
-        is_kickoff: true,
-        prior_dimension_coverage: null,
-        prior_decision_state: null,
-      });
-    } catch (agentErr: unknown) {
-      // Keep the reserved row and any persisted data. Discovery/detail will
-      // report incomplete initialization, never silently restart the agent.
-      const msg =
-        agentErr instanceof Error ? agentErr.message : "Agent kickoff failed";
-      return NextResponse.json(
-        { success: false, error: msg },
-        { status: 502 }
-      );
-    }
-
-    // Persist first assistant turn.
-    const assistantContent =
-      agentOut.action === "ask_question"
-        ? agentOut.next_question
-        : agentOut.conclusion?.summary || "(investigation concluded)";
-
-    await persistAIRecords<{id:string}>("assistant_turn",{
-        investigation_id: created.id,
-        user_id: user.id,
-        role: "assistant",
-        content: assistantContent,
-        structured: agentOut,
-        turn_index: 0,
-      });
-
-    // Persist any kickoff evidence (typically source_type = "resume").
-    // Kickoff transcript is empty from the model's POV; only the assistant
-    // turn just written exists, and there are no user turns to reference.
-    await persistCandidateEvidence({
-      investigationId: created.id as string,
-      userId: user.id,
-      transcriptTurnIds: [],
-      transcript: [],
-      candidateEvidence: agentOut.candidate_evidence,
-    });
-
-    // If the agent stopped on kickoff (unusual but permitted), transition.
-    if (agentOut.action === "stop_and_conclude") {
-      await persistAIRecords("investigation_update",{id:created.id,
-          status: "concluded",
-          conclusion: agentOut.conclusion.classification,
-          conclusion_summary: agentOut.conclusion.summary,
-          remaining_uncertainty: agentOut.conclusion.remaining_uncertainty,
-          underlying_capability: agentOut.conclusion.underlying_capability,
-          resume_evidence: agentOut.conclusion.resume_evidence,
-          target_role_fit: agentOut.conclusion.target_role_fit,
-          residual_gap: agentOut.conclusion.residual_gap,
-          updated_at: new Date().toISOString(),
-        });
-    }
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        investigation_id: created.id,
-      },
-    });
+    return finishKickoff(created.id, user.id, contextSnapshot, openaiResumeFileId);
     });
   } catch (err: unknown) {
     const limited=usageErrorResponse(err); if(limited)return limited;
     if (err instanceof ResumeAccessError || err instanceof ResumeSourceError) return NextResponse.json({ success: false, error: err.message }, { status: err.status });
-    const msg =
-      err instanceof Error ? err.message : "Failed to start investigation";
+    const msg = "Could not start the investigation. Reload to check your progress.";
     console.error("[gap-investigations] POST failed");
     return NextResponse.json(
       { success: false, error: msg },

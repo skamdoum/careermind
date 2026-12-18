@@ -1,3 +1,4 @@
+import { structuredResponse } from "./structured-response";
 import { usageStoreDouble } from "./usage-store-double";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Network-boundary doubles only; production reader/evaluator/validator/route/UI execute unchanged. */
 import assert from "node:assert/strict";
@@ -10,7 +11,7 @@ const require = createRequire(import.meta.url);
 let client: any, output: any, providerCalls = 0, providerOptions: any, providerRequest: any;
 class Provider {
   constructor(options: unknown) { providerOptions = options; }
-  responses = { create: async (request: any) => { providerCalls++; providerRequest = request; return { output_text: JSON.stringify(typeof output === "function" ? output() : output) }; } };
+  responses = { create: async (request: any) => { providerCalls++; providerRequest = request; return structuredResponse(typeof output === "function" ? output() : output); } };
 }
 const loader = (Module as any)._load;
 (Module as any)._load = function(name: string, ...args: unknown[]) {

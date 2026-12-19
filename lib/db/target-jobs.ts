@@ -107,6 +107,9 @@ export async function getTargetJobsByGoal(
 
 export type TargetJobAnalysisSummary = {
   id: string;
+  resume_id: string | null;
+  career_goal_id: string | null;
+  status: string | null;
   summary: string | null;
   created_at: string;
   raw_json: Record<string, unknown> | null;
@@ -120,7 +123,7 @@ export async function getAnalysesForTargetJob(
 
   const { data, error } = await supabase
     .from("analyses")
-    .select("id, summary, created_at, raw_json")
+    .select("id, summary, created_at, raw_json, resume_id, career_goal_id, status")
     .eq("job_description_id", jobId)
     .eq("user_id", user.id)
     .eq("career_profile_id", activeProfileId)

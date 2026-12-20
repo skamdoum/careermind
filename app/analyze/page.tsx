@@ -8,7 +8,6 @@ import PageHeader from "@/app/components/ui/PageHeader";
 import SectionHeader from "@/app/components/ui/SectionHeader";
 import Card from "@/app/components/ui/Card";
 import Badge from "@/app/components/ui/Badge";
-import EmptyState from "@/app/components/ui/EmptyState";
 import DropZone from "@/app/components/ui/DropZone";
 import VerdictHero from "@/app/components/ui/VerdictHero";
 
@@ -283,15 +282,12 @@ export default function AnalyzePage() {
         </div>
       </Card>
 
-      <EmptyState
-        title={
-          <span className="flex items-center justify-center gap-2">
-            <span>Compare multiple roles</span>
-            <Badge variant="neutral">Coming soon</Badge>
-          </span>
-        }
-        description="Weigh 2–3 target roles against your resume and career goal in one pass. Ships with a future release — for now, analyze roles one at a time from your career goals."
-      />
+      <Card padding="lg">
+        <Badge variant="neutral">Beta</Badge>
+        <h2 className="mt-2 font-semibold">Compare multiple roles</h2>
+        <p className="my-2 text-sm">Compare 2–3 saved roles using your latest uploaded résumé. Pasted text here won’t carry over.</p>
+        <Link className="text-sm underline" href="/dashboard/goals">Choose a career goal →</Link>
+      </Card>
 
       <Card padding="lg">
         <div className="space-y-4">

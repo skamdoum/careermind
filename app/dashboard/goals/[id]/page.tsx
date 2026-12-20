@@ -1,5 +1,6 @@
 "use client";
 
+import RoleComparison from "./RoleComparison";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { use, useEffect, useState } from "react";
@@ -350,6 +351,13 @@ export default function GoalDetailPage({ params }: PageProps) {
                 ) : null
               }
             />
+
+            {jobs && jobs.length >= 2 && goal.id === id && (
+              <RoleComparison key={id} goalId={id} jobs={jobs} />
+            )}
+            {jobs?.length === 1 && (
+              <p className="my-3 text-sm">Add a second role to compare both against the same résumé.</p>
+            )}
 
             {jobsLoading && (
               <div className="text-[13px] text-[color:var(--color-text-muted)]">

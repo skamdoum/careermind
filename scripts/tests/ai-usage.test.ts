@@ -48,6 +48,8 @@ before(() => {
     sql(readFileSync('scripts/tests/ai-usage-fixture.sql', 'utf8'));
     sql(readFileSync('supabase/migrations/20261103000001_ai_usage_guard.sql', 'utf8'));
     sql(readFileSync('supabase/migrations/20261115000001_openai_model_receipts.sql', 'utf8'));
+    sql(readFileSync('supabase/migrations/20261219000001_role_recommendations.sql', 'utf8'));
+    sql(readFileSync('supabase/migrations/20261219000002_beta_shared_daily_limit.sql', 'utf8'));
     console.log(`Disposable database: ${sql('show server_version')}`);
     sql(`insert into auth.users(id)values('${A}'),('${B}');insert into public.profiles(id)values('${A}'),('${B}');insert into public.career_profiles(id,user_id,name) values('${P}','${A}','Synthetic profile');insert into public.resumes(id,user_id,career_profile_id,file_path,file_name)values('${R}','${A}','${P}','${A}/123.txt','Synthetic.txt');`);
 });
@@ -89,7 +91,7 @@ for (const role of ['anon', 'authenticated'])
         for (const [name, params] of [['ai_usage_claim', `'${A}','${h('a')}','${h('a')}','analysis',1`], ['ai_usage_step', `'${A}','${B}','begin','x','null'`], ['ai_usage_end', `'${A}','${B}','{}',false`], ['ai_usage_persist', `'${A}','${B}','analysis','{}'`]])
             sql(`set role ${role}; select public.${name}(${params});`, false);
     });
-for (const [route, limit] of [['analysis', 5], ['turn', 20], ['insights', 10]] as const)
+for (const [route, limit] of [['analysis', 5], ['turn', 20], ['insights', 15]] as const)
     test(`${route} quota enforced atomically at ${limit}`, () => {
         reset();
         for (let i = 0; i < limit; i++) {
@@ -99,6 +101,34 @@ for (const [route, limit] of [['analysis', 5], ['turn', 20], ['insights', 10]] a
         }
         assert.equal(claim(A, route).code, 'AI_DAILY_LIMIT');
     });
+test('beta shared quota counts mixed routes and multi-unit requests, preserving usage across rollback', () => {
+    reset();
+    for (const route of ['insights','strategy','recommendation']) finish(claim(A, route).operation);
+    function compareTwo() {
+        const op = claim(A, 'compare', randomUUID(), 2).operation;
+        // Both calls must settle. The guard refunds unused comparison units.
+        step(op, 'begin', 'response:1');
+        step(op, 'response', 'response:1', { id: 'resp-second', model: 'gpt-6-luna', usage: { input_tokens: 20, output_tokens: 30 } });
+        finish(op);
+    }
+    for (let i = 0; i < 5; i++) compareTwo();
+    assert.equal(claim(A, 'compare', randomUUID(), 3).code, 'AI_DAILY_LIMIT');
+    compareTwo();
+    assert.equal(claim(A, 'strategy').code, 'AI_DAILY_LIMIT');
+    const current = () => sql("select used from ai_usage_buckets where category='other'");
+    assert.equal(current(), '15');
+    sql(readFileSync('supabase/rollback/20261219000002_beta_shared_daily_limit.sql', 'utf8'));
+    try {
+        assert.equal(current(), '15');
+        assert.equal(claim(A, 'insights').code, 'AI_DAILY_LIMIT');
+        reset();
+        sql("insert into ai_usage_buckets(day,subject,category,used) values ((now() at time zone 'UTC')::date,'"+A+"','other',10)");
+        assert.equal(claim(A, 'compare').code, 'AI_DAILY_LIMIT');
+    } finally {
+        sql(readFileSync('supabase/migrations/20261219000002_beta_shared_daily_limit.sql', 'utf8'));
+    }
+    assert.ok(claim(A, 'compare').operation);
+});
 test('one concurrent request per user, but independent users proceed', () => { reset(); assert.ok(claim().operation); assert.equal(claim(A, 'turn').code, 'AI_IN_PROGRESS'); assert.ok(claim(B, 'analysis').operation); });
 test('parallel independent database clients cannot double-claim a user', async () => { reset(); const results = await Promise.all(Array.from({ length: 12 }, () => new Promise<string>((resolve, reject) => execFile('psql', [...args, '-c', claimSQL()], { env }, (e, out) => e ? reject(e) : resolve(out.trim()))))); const json = results.map(r => JSON.parse(r)); assert.equal(json.filter(r => r.operation).length, 1); assert.equal(json.filter(r => r.code === 'AI_IN_PROGRESS').length, 11); assert.equal(Number(sql('select sum(used) from public.ai_usage_buckets')), 1); });
 test('same idempotency key replays the exact response without quota or cost', () => { reset(); const key = randomUUID(), o = claim(A, 'analysis', key).operation; finish(o); const r = claim(A, 'analysis', key); assert.deepEqual(r.replay, { status: 200, body: { success: true, data: 'saved-response' } }); assert.equal(Number(sql("select used from public.ai_usage_buckets where category='analysis'")), 1); });
@@ -165,6 +195,10 @@ function fixtureQuery(table: string) {
     let range = [0, Infinity];
     const rows = () => (localRecords && ["ai_usage_operations", "analyses", "gaps", "gap_investigations", "gap_investigation_turns", "gap_investigation_evidence"].includes(table) ? JSON.parse(sql(`select coalesce(jsonb_agg(t),'[]'::jsonb)from public.${table} t`)) : fixtureRows[table] ?? []).filter((row: any) => filters.every(f => f(row))).slice(range[0], range[1] + 1);
     const q: any = {
+        match: (fields: Record<string, unknown>) => {
+            filters.push(row => Object.entries(fields).every(([key, value]) => row[key] === value));
+            return q;
+        },
         contains: (key: string, match: Record<string, Record<string, unknown>>) => {
             filters.push(row => Object.entries(match).every(([step, props]) =>
                 Object.entries(props).every(([k, v]) => row[key]?.[step]?.[k] === v)));
@@ -219,6 +253,7 @@ const originalLoad = (Module as any)._load;
 };
 const { RESUME_SOURCE_KEY, textSource } = require("../../lib/resumes/source.server.ts");
 const { POST: compare } = require('../../app/api/compare/route.ts');
+const { POST: recommendRoles } = require('../../app/api/goals/[id]/compare/route.ts');
 const { GET: insightsGET, HEAD: insightsHEAD } = require('../../app/api/insights/narrative/route.ts');
 const { GET: strategyGET, HEAD: strategyHEAD } = require('../../app/api/strategy/narrative/route.ts');
 const { POST: analyze } = require('../../app/api/analyze/route.ts');
@@ -227,12 +262,152 @@ const { POST: turn } = require('../../app/api/gap-investigations/[id]/turns/rout
 const { POST: recommend } = require('../../app/api/gap-investigations/[id]/action-plan-recommendation/route.ts');
 const { withAIUsage, aiResponse, aiFile, AIUsageError } = require('../../lib/ai-usage/guard.ts');
 (Module as any)._load = originalLoad;
+
+function comparisonFixture() {
+  reset();
+  resetProvider();
+  const goalId = randomUUID();
+  const scope = { user_id: A, career_profile_id: P, career_goal_id: goalId };
+  const roles = [randomUUID(), randomUUID()].sort().map(jobId => ({ jobId, analysisId: randomUUID() }));
+  fixtureRows.career_goals = [{ ...scope, id: goalId, title: "Product" }];
+  fixtureRows.job_descriptions = roles.map(({jobId}) => ({ ...scope, id: jobId }));
+  fixtureRows.analyses = roles.map(({jobId,analysisId}) => ({
+    ...scope, id: analysisId, job_description_id: jobId, resume_id: R, status: "completed",
+    raw_json: { core_verdict: "Borderline", positioning_summary: "Some evidence", signals: [],
+      role_requirements: syntheticRequirements, gaps: [], plan: { next_best_action: "Verify scope" },
+      private_document: "NEVER SEND" },
+  }));
+  const sources = roles.map(({jobId}) => ({jobId,ref:"R1"}));
+  providerOutput = {
+    type: "comparable", preferred: [], summary: "Similar evidence.",
+    factors: [{ explanation: "Ownership is unclear for both.", sources },
+      { explanation: "Both lack delivery evidence.", sources: sources.map(s => ({...s,ref:"R2"})) }],
+    roles: sources.map(s => ({ ...s, assessment: "Ownership remains unclear." })),
+    change: "Document ownership.", next: "Check your project notes.",
+  };
+  const send = (cacheOnly?: true) => recommendRoles(new Request("http://localhost/compare", {
+    method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({resumeId:R, roles, cacheOnly}),
+  }), { params: Promise.resolve({ id: goalId }) });
+  return { roles, send };
+}
+
+test("returning to a comparison can only read current, owned cache entries, even with generation enabled", async () => {
+  const {send} = comparisonFixture();
+  assert.deepEqual(await (await send(true)).json(), {success:true,data:null});
+  assert.equal(providerCalls,0);
+  assert.equal(sql("select count(*) from ai_usage_operations"),"0");
+  const original = await (await send()).json();
+  assert.ok(original.data);
+  reset();
+  assert.deepEqual(await (await send(true)).json(),original);
+  fixtureRows.analyses[0].raw_json.positioning_summary = "Changed evidence";
+  assert.deepEqual(await (await send(true)).json(),{success:true,data:null});
+  fixtureRows.analyses[0].career_profile_id = randomUUID();
+  assert.equal((await send(true)).status,409);
+  assert.equal(providerCalls,1);
+  assert.equal(sql("select count(*) from ai_usage_operations"),"0");
+});
+
+test("role recommendation uses one other unit, concurrent replay and a private order-independent cache", async () => {
+  const {send,roles} = comparisonFixture();
+  for (const role of ["authenticated","anon"])
+    sql("set role " + role + ";select * from public.role_recommendations", false);
+  assert.equal(sql("select has_table_privilege('authenticated','public.role_recommendations','insert')"),"f");
+  const results = await Promise.all([send(), send()]);
+  assert.ok(results.some(r => r.ok), JSON.stringify(await Promise.all(results.map(r => r.json()))));
+  assert.equal(providerCalls,1);
+  assert.equal(uploads+downloads,0);
+  assert.equal(JSON.stringify(providerInputs).includes("NEVER SEND"),false);
+  assert.equal(sql("select route||':'||units||':'||state from ai_usage_operations"),"compare:1:complete");
+  assert.equal(sql("select reserved from ai_usage_buckets where category='budget'"),"0");
+  reset(); // removes the usage replay, leaves the independent recommendation cache
+  roles.reverse();
+  assert.equal((await send()).status,200);
+  assert.equal(providerCalls,1);
+  assert.equal(sql("select count(*) from ai_usage_operations"),"0");
+  const replacement = randomUUID();
+  fixtureRows.analyses[0].id = replacement;
+  assert.equal((await send()).status,409);
+  roles[1].analysisId = replacement;
+  assert.equal((await send()).status,200);
+  assert.equal(providerCalls,2);
+});
+
+test("role recommendation rejects wrong ownership, goal, résumé, profile, status and malformed inputs before usage", async () => {
+  const {send} = comparisonFixture();
+  for (const key of ["user_id","career_profile_id","career_goal_id","resume_id","status","raw_json"]) {
+    const row = fixtureRows.analyses[0], before = row[key];
+    row[key] = randomUUID();
+    assert.equal((await send()).status,key === "raw_json" ? 422 : 409);
+    row[key] = before;
+  }
+  fixtureRows.job_descriptions[0].career_goal_id = randomUUID();
+  assert.equal((await send()).status,409);
+  fixtureRows.career_goals[0].user_id = B;
+  assert.equal((await send()).status,404);
+  fixtureUser = null;
+  assert.equal((await send()).status,401);
+  assert.equal(providerCalls,0);
+});
+
+test("role recommendation timeout keeps its hold and blocks duplicate generation", async () => {
+  const {send} = comparisonFixture();
+  providerFailure = true;
+  for (let i=0; i<2; i++) {
+    assert.equal((await (await send()).json()).data.code,"AI_OUTCOME_UNCERTAIN");
+  }
+  assert.equal(providerCalls,1);
+  assert.equal(sql("select reserved from ai_usage_buckets where category='budget'"),"2110000");
+  assert.equal(fixtureRows.role_recommendations,undefined);
+});
+
+for (const issue of ["unfinished prose","internal citation","unsupported preference","misaligned action"])
+test(`comparison with ${issue} settles once without publishing a recommendation`, async () => {
+  const {send} = comparisonFixture();
+  const original = structuredClone(fixtureRows.analyses);
+  const output = providerOutput as {factors:{explanation:string}[],roles:{jobId:string}[],type:string,preferred:string[],next:string,summary:string};
+  if (issue==="unfinished prose") output.factors[0].explanation="Role 1 requires shared services, while";
+  else if (issue==="internal citation") output.factors[0].explanation="You demonstrated ownership (R1, R2).";
+  else {
+    output.type="clear_preference";
+    output.preferred=[output.roles[0].jobId];
+    if (issue==="misaligned action") {
+      output.summary="Role 1 has stronger delivery evidence than Role 2.";
+      output.next="For Role 2, document a funding decision.";
+    }
+  }
+  assert.equal((await send()).status,502);
+  assert.equal((await send()).status,502);
+  assert.deepEqual(await (await send(true)).json(),{success:true,data:null});
+  assert.equal(providerCalls,1);
+  assert.deepEqual(fixtureRows.analyses,original);
+  assert.equal(fixtureRows.role_recommendations,undefined);
+  assert.equal(sql("select spent>0 and reserved=0 from ai_usage_buckets where category='budget'"),"t");
+  assert.equal(sql("select state='failed' and calls=1 and not call_pending and remaining=0 from ai_usage_operations"),"t");
+});
+
+test("paused AI and unsupported evidence preserve individual records and never seed the cache", async () => {
+  const {send} = comparisonFixture();
+  const original = structuredClone(fixtureRows.analyses);
+  sql("update ai_usage_settings set enabled=false");
+  assert.equal((await (await send()).json()).data.code,"AI_DISABLED");
+  assert.equal(providerCalls,0);
+  sql("update ai_usage_settings set enabled=true");
+  (providerOutput as any).roles[0].ref = "G77";
+  assert.equal((await send()).status,502);
+  assert.equal((await send()).status,502);
+  assert.equal(providerCalls,1);
+  assert.deepEqual(fixtureRows.analyses,original);
+  assert.equal(fixtureRows.role_recommendations,undefined);
+  assert.equal(sql("select reserved from ai_usage_buckets where category='budget'"),"0");
+});
+
 const compareRequest = (jobs = 1, key?: string) => new Request('http://localhost/api/compare', { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) }, body: JSON.stringify({ resume_id: R, jobDescriptions: Array.from({ length: jobs }, (_, i) => 'Synthetic job ' + i) }) });
 function resetProvider() { incomplete = false; failBeforeResponseOnce=false; uploadedContents=[]; storageContents = "Synthetic fixture"; providerInputs = []; localRecords = false; providerOutput = null; failPersistenceOnce = ""; providerCalls = 0; uploads = 0; downloads = 0; providerFailure = false; fixtureUser = { id: A, is_anonymous: false }; fixtureRows = { profiles: [{ id: A, active_career_profile_id: P }], career_profiles: [{ id: P, user_id: A }], resumes: [meta] }; }
 test('real Compare handler returns 429/Retry-After and never downloads or invokes OpenAI after quota rejection', async () => {
     reset();
     resetProvider();
-    for (let i = 0; i < 10; i++)
+    for (let i = 0; i < 15; i++)
         finish(claim(A, 'compare').operation);
     const r = await compare(compareRequest());
     assert.equal(r.status, 429);
@@ -317,7 +492,7 @@ for (const route of ['analysis', 'kickoff', 'turn', 'recommendation', 'insights'
         reset();
         routeFixtures();
         const category = route === 'analysis' ? 'analysis' : ['kickoff', 'turn'].includes(route) ? 'gap' : 'other';
-        const limit = category === 'analysis' ? 5 : category === 'gap' ? 20 : 10;
+        const limit = category === 'analysis' ? 5 : category === 'gap' ? 20 : 15;
         if (mode === 'disabled') sql('update public.ai_usage_settings set enabled=false');
         else sql(`insert into public.ai_usage_buckets(day,subject,category,used)values((clock_timestamp() at time zone 'UTC')::date,'${A}','${category}',${limit})`);
         let r: Response;

@@ -3,19 +3,32 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { runComparison, usable, type Analysis } from "@/lib/compare/run";
+import type { Recommendation } from "@/lib/compare/recommendation";
+import { RecommendationPanel } from "./Recommendation";
+
 type Job = { id: string; role_title: string | null; company_name: string | null };
-type Resume = { id: string; file_name: string };
-const order = ["Strong Hire", "Borderline", "Below Bar"];
-type Analysis = {
-  savedAt?: string;
-  analysisId: string;
-  result: {
-    core_verdict: string;
-    positioning_summary: string;
-    gaps: { gap_title: string }[];
-    plan: { next_best_action: string };
-  };
-};
+type Resume = { id: string; file_name: string; user_id: string; career_profile_id: string };
+
+// Only retain identifiers for the trip to a full analysis in this tab.
+const returnKey = "careerMind.comparisonReturn";
+function scope(resume: Resume, goalId: string) {
+  return [resume.user_id, resume.career_profile_id, goalId, resume.id].join("/");
+}
+
+function takeReturn(resume: Resume, goalId: string, jobs: Job[]) {
+  try {
+    const raw = sessionStorage.getItem(returnKey);
+    if (!raw) return;
+    sessionStorage.removeItem(returnKey);
+    const saved = JSON.parse(raw);
+    const ids: string[] = saved.ids;
+    if (saved.scope !== scope(resume, goalId) || !Array.isArray(ids) ||
+        ids.length < 1 || ids.length > 3 || new Set(ids).size !== ids.length ||
+        !ids.every(id => jobs.some(job => job.id === id))) return;
+    return { ids, show: saved.show === true };
+  } catch { /* Storage is optional. */ }
+}
 
 type Saved = {
   id: string;
@@ -35,12 +48,9 @@ async function lookup(goalId: string, jobId: string, resumeId: string, signal: A
   // The history endpoint returns newest first, scoped to this user, profile and job.
   const match = (json.data as Saved[]).find(row =>
     row.career_goal_id === goalId && row.resume_id === resumeId &&
-    row.status === "completed" && row.id && row.raw_json &&
-    order.includes(row.raw_json.core_verdict) &&
-    typeof row.raw_json.positioning_summary === "string" &&
-    typeof row.raw_json.plan?.next_best_action === "string" &&
-    Array.isArray(row.raw_json.gaps)
+    row.status === "completed" && row.id
   );
+  if (match && !usable(match.raw_json)) throw new Error("Malformed saved result");
   return match?.raw_json ? {
     analysisId: match.id, result: match.raw_json, savedAt: match.created_at,
   } : null;
@@ -57,16 +67,26 @@ export default function RoleComparison({ goalId, jobs }: { goalId: string; jobs:
   const [running, setRunning] = useState("");
   const [error, setError] = useState("");
   const active = useRef(false);
+  const restore = useRef(false);
+  const [recommendation, setRecommendation] = useState<Recommendation | null>(null);
 
   useEffect(() => {
     active.current = true;
     const controller = new AbortController();
     fetch("/api/resumes/latest", { cache: "no-store", signal: controller.signal })
       .then(async response => response.ok ? (await response.json()).data : null)
-      .then(data => { if (!controller.signal.aborted) setResume(data?.id ? data : null); })
+      .then(data => {
+        if (controller.signal.aborted) return;
+        setResume(data?.id ? data : null);
+        const saved = data?.id && takeReturn(data, goalId, jobs);
+        if (saved) {
+          restore.current = saved.show;
+          setIds(saved.ids);
+        }
+      })
       .catch(() => { if (!controller.signal.aborted) setResume(null); });
     return () => { active.current = false; controller.abort(); };
-  }, []);
+  }, [goalId, jobs]);
 
   const [checked, setChecked] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
@@ -78,13 +98,26 @@ export default function RoleComparison({ goalId, jobs }: { goalId: string; jobs:
     const missing = ids.filter(id => !checked.includes(id));
     Promise.all(missing.map(async id => ({
       id, saved: await lookup(goalId, id, resume.id, controller.signal),
-    }))).then(rows => {
+    }))).then(async rows => {
       if (controller.signal.aborted) return;
       setDone(previous => {
         const next = { ...previous };
         for (const { id, saved } of rows) if (saved) next[id] = saved;
         return next;
       });
+      if (restore.current && rows.length === ids.length && rows.length >= 2 && rows.every(row => row.saved)) {
+        const roles = rows.map(({ id, saved }) => ({ jobId: id, analysisId: saved!.analysisId }));
+        try {
+          const response = await fetch("/api/goals/" + goalId + "/compare", {
+            method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
+            body: JSON.stringify({ resumeId: resume.id, roles, cacheOnly: true }),
+          });
+          const json = await response.json();
+          if (!controller.signal.aborted && response.ok && json.success) setRecommendation(json.data);
+        } catch { /* Keep the individual results available if the cache is offline. */ }
+      }
+      if (controller.signal.aborted) return;
+      restore.current = false;
       setChecked(previous => [...previous, ...missing]);
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
@@ -92,43 +125,64 @@ export default function RoleComparison({ goalId, jobs }: { goalId: string; jobs:
 
   const selected = jobs.filter(job => ids.includes(job.id));
   const pending = selected.filter(job => !done[job.id]);
-  const verdict = (job: Job) => done[job.id].result.core_verdict;
-  const ranked = selected.filter(job => done[job.id]).sort((a, b) =>
-    order.indexOf(verdict(a)) - order.indexOf(verdict(b))
-  );
-  const leaders = ranked.filter(job => verdict(job) === verdict(ranked[0]));
+  const completed = selected.filter(job => done[job.id]);
+  const lock = useRef(false);
 
   async function compare() {
-    if (checking || !resume || running || selected.length < 2 || selected.length > 3) return;
+    if (checking || !resume || lock.current || selected.length < 2 || selected.length > 3) return;
+    lock.current = true;
     setError("");
+    setRecommendation(null);
+    let comparing = false;
+    let message = "";
     try {
-      for (const job of pending) {
-        if (!active.current) break;
-        setRunning(label(job));
+      await runComparison(ids, done, async jobId => {
+        if (!active.current) throw new Error();
+        const name = label(selected.find(j => j.id === jobId)!);
+        setRunning("Analyzing " + name);
         const response = await fetch("/api/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            career_goal_id: goalId,
-            job_description_id: job.id,
-            resume_id: resume.id,
+            career_goal_id: goalId, job_description_id: jobId, resume_id: resume.id,
           }),
         });
         const json = await response.json();
         if (!response.ok || !json.success) {
-          setError(json.data?.code === "LIMIT_REACHED" || response.status === 429
+          message = response.status === 401 ? "Sign in again and check History."
+            : json.data?.code === "LIMIT_REACHED" || response.status === 429
             ? "Usage limit reached. Completed analyses are in History."
-            : "Stopped at " + label(job) + ". Check History before retrying.");
-          break;
+            : "Stopped at " + name + ". Check History before retrying.";
+          throw new Error();
         }
-        const data: Analysis = json.data;
-        if (!data?.analysisId || !order.includes(data.result?.core_verdict)) throw new Error();
-        setDone(previous => ({ ...previous, [job.id]: data }));
-      }
+        return json.data;
+      }, (id, data) => setDone(previous => ({ ...previous, [id]: data })), async roles => {
+        if (!active.current) return;
+        comparing = true;
+        setRunning("Comparing your opportunities");
+        const response = await fetch("/api/goals/" + goalId + "/compare", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ resumeId: resume.id, roles }),
+        });
+        const json = await response.json();
+        if (!response.ok || !json.success || !json.data) {
+          message = json.error || "Try again later.";
+          throw new Error();
+        }
+        if (active.current) setRecommendation(json.data);
+      });
     } catch {
-      setError("Comparison interrupted. Check History before retrying to avoid a duplicate analysis.");
+      if (!active.current) return;
+      if (comparing) {
+        setError("Recommendation unavailable. Your analyses are saved. " + (message || "Try comparing again later."));
+      } else {
+        // A lost response may already have persisted the result. Recheck before retry.
+        setChecked(previous => previous.filter(id => !pending.some(job => job.id === id)));
+        setError(message || "Analysis interrupted. Check History before retrying.");
+      }
     } finally {
-      setRunning("");
+      lock.current = false;
+      if (active.current) setRunning("");
     }
   }
 
@@ -138,7 +192,7 @@ export default function RoleComparison({ goalId, jobs }: { goalId: string; jobs:
       {resume === undefined ? <p>Checking résumé…</p> : !resume ?
         <p>Couldn’t load a résumé. <Link className="underline" href="/analyze">Check or upload one</Link> and return here.</p> :
         <>
-          <p>Using {resume.file_name} and this goal’s target level. We reuse the latest completed analysis for this role, goal and résumé. Only new analyses count toward your beta limit.</p>
+          <p>Using {resume.file_name} and this goal’s target level. We reuse the latest completed analysis for this role, goal and résumé. Only new analyses use your analysis allowance. A new recommendation uses one separate AI request. Saved recommendations are reused.</p>
           <fieldset disabled={!!running} className="space-y-1">
             <legend className="mb-1 font-medium">Choose roles ({selected.length}/3)</legend>
             {jobs.map((job, index) => (
@@ -146,7 +200,9 @@ export default function RoleComparison({ goalId, jobs }: { goalId: string; jobs:
                 <input type="checkbox" checked={ids.includes(job.id)}
                   disabled={!ids.includes(job.id) && selected.length >= 3}
                   onChange={event => {
+                    restore.current = false;
                     setError("");
+                    setRecommendation(null);
                     setFailed(false);
                     setIds(event.target.checked ? [...ids, job.id] : ids.filter(id => id !== job.id));
                   }} />
@@ -155,29 +211,24 @@ export default function RoleComparison({ goalId, jobs }: { goalId: string; jobs:
             ))}
           </fieldset>
           {checking ? (failed ?
-            <p role="alert">Couldn’t check saved analyses. <button type="button" className="underline" onClick={() => setFailed(false)}>Try again</button></p> :
+            <p role="alert">Couldn’t verify saved analyses. Check History for incomplete results. <button type="button" className="underline" onClick={() => setFailed(false)}>Try again</button></p> :
             <p role="status">Checking saved analyses…</p>) :
-            running ? <p role="status">Analyzing {running}… Keep this page open.</p> :
-            (pending.length > 0 || selected.length < 2) &&
+            running ? <p role="status">{running}… Keep this page open.</p> :
             <button type="button" disabled={selected.length < 2} onClick={compare}
               className="rounded-md bg-[color:var(--color-accent-ink)] px-4 py-2 font-medium text-white disabled:opacity-40">
-              Compare roles · {pending.length} new {pending.length === 1 ? "analysis" : "analyses"}
+              Compare roles · {pending.length ? pending.length + (pending.length === 1 ? " new analysis" : " new analyses") : "Use saved analyses"}
             </button>}
           {error && <p role="alert">{error}</p>}
-          {ranked.some(job => done[job.id].savedAt) && (
+          {completed.some(job => done[job.id].savedAt) && (
             <p>Saved results reflect the role and goal at the time of analysis. If either changed, reanalyze that role individually and refresh.</p>
           )}
-          {ranked.length >= 2 && !pending.length && (
-            <p className="font-semibold" role="status">
-              {ranked.every(job => done[job.id].savedAt) && "Saved results · 0 new analyses. "}
-              {verdict(ranked[0]) === "Below Bar"
-                ? "All selected roles are below bar. Review the gaps before applying."
-                : leaders.length > 1 ? "Tied for strongest fit: " + leaders.map(label).join(", ")
-                : "Strongest fit by verdict: " + label(leaders[0])}
-            </p>
+          {recommendation && !pending.length && (
+            <RecommendationPanel data={recommendation} roles={selected.map(job => ({
+              id: job.id, name: label(job), result: done[job.id].result,
+            }))} />
           )}
-          <div className={ranked.length === 3 ? "grid gap-3 lg:grid-cols-3" : "grid gap-3 md:grid-cols-2"}>
-            {ranked.map(job => {
+          <div className={completed.length === 3 ? "grid gap-3 lg:grid-cols-3" : "grid gap-3 md:grid-cols-2"}>
+            {completed.map(job => {
               const { result, analysisId, savedAt } = done[job.id];
               return (
                 <article key={job.id} className="space-y-3 rounded-lg border border-slate-200 p-4">
@@ -187,12 +238,19 @@ export default function RoleComparison({ goalId, jobs }: { goalId: string; jobs:
                   <p>{result.positioning_summary}</p>
                   <p><strong>Top gap</strong><br />{result.gaps?.[0]?.gap_title || "None flagged"}</p>
                   <p><strong>Next step</strong><br />{result.plan?.next_best_action}</p>
-                  <Link className="inline-block underline" href={"/dashboard/" + analysisId}>View full analysis →</Link>
+                  <Link className="inline-block underline" href={"/dashboard/" + analysisId}
+                    onNavigate={() => {
+                      try {
+                        sessionStorage.setItem(returnKey, JSON.stringify({
+                          scope: scope(resume, goalId), ids, show: !!recommendation,
+                        }));
+                      } catch { /* Navigation still works without storage. */ }
+                    }}>View full analysis →</Link>
                 </article>
               );
             })}
           </div>
-          {ranked.some(job => !done[job.id].savedAt) && <p>Refresh to update goal insights. Individual results stay in History. This comparison resets on refresh.</p>}
+          {completed.some(job => !done[job.id].savedAt) && <p>Refresh to update goal insights. Individual results stay in History. Select the same roles to reopen a saved recommendation.</p>}
         </>}
     </section>
   );

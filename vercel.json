@@ -1,0 +1,7 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "codex/job-search-auth-401": false
+    }
+  }
+}

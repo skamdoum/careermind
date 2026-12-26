@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { resumeInput } from "./resume-input";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import AppShell from "@/app/components/app-shell";
@@ -135,14 +136,10 @@ export default function AnalyzePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId,
-          resumeText,
+          ...resumeInput(latestResume, resumeText),
           jobDescription,
           targetRole: "PM",
           targetLevel: "Senior",
-          // The server always resolves the actual file from this id
-          // against the user + active career profile. Client-supplied
-          // file_path / file_name metadata is deliberately not sent.
-          resume_id: latestResume?.id ?? null,
         }),
       });
 

@@ -10,6 +10,34 @@ function resumeQuote(item: Evidence) {
     ? normalize(item.resume_excerpt) : "";
 }
 
+// A new interview answer can establish capability without changing the document.
+// Restrict generation before sampling, never by rewriting a rejected response.
+export function hasOnlySupportingResumeEvidence(input: AgentTurnInput, originalText?: string) {
+  if (input.is_kickoff || input.prior_decision_state?.current_conclusion.resume_evidence !== "partial") return false;
+  const first = input.transcript[0];
+  if (first?.role !== "assistant") return false;
+  const kickoff = first.structured as AgentTurnOutput | null;
+  const passages = kickoff?.candidate_evidence?.filter(item => resumeQuote(item)) ?? [];
+  if (!passages.length || passages.some(item => item.evidence_level === "direct")) return false;
+
+  // Files can only be reassessed from kickoff citations. With pasted text the
+  // candidate may also point out a previously overlooked verbatim passage.
+  if (originalText !== undefined) {
+    const original = normalize(originalText);
+    for (const turn of input.transcript) {
+      if (turn.role !== "user") continue;
+      const quotes = turn.content.matchAll(/["“]([^"”\n]+)["”]/gu);
+      const excerpts = [...turn.content.split(/\r?\n/u), ...Array.from(quotes, match => match[1])];
+      if (excerpts.some(value => {
+        const excerpt = normalize(value);
+        return /\S+\s+\S+/u.test(excerpt) && original.includes(excerpt)
+          && !passages.some(item => resumeQuote(item).includes(excerpt));
+      })) return false;
+    }
+  }
+  return true;
+}
+
 export function assertResumeEvidence(
   turn: AgentTurnOutput,
   prior: AgentTurnInput["prior_decision_state"],

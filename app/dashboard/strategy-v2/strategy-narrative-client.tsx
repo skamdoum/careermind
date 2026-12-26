@@ -41,7 +41,7 @@ function Skeleton({ lines = 3, widths = ["w-full", "w-5/6", "w-2/3"] }: { lines?
 
 function Bullets({ items }: { items: string[] }) {
   return (
-    <ul className="text-[14px] leading-[1.6] text-[color:var(--color-text-primary)] space-y-2 list-disc pl-5">
+    <ul className="text-[14px] leading-[1.6] text-[color:var(--color-body)] space-y-2 list-disc pl-5">
       {items.map((b, i) => (
         <li key={i}>{b}</li>
       ))}
@@ -108,7 +108,7 @@ export default function StrategyNarrativeClient({
           <div className="min-h-[3rem]" />
         ) : (
           <div className="space-y-4">
-            <p className="text-[15px] leading-[1.7] text-[color:var(--color-text-primary)]">
+            <p className="text-[15px] leading-[1.7] text-[color:var(--color-body)]">
               {positioning}
             </p>
             {direction && (
@@ -120,7 +120,7 @@ export default function StrategyNarrativeClient({
         )}
       </section>
 
-      <section className="space-y-4 border-t border-[color:var(--color-border-subtle)] pt-8">
+      <section className="space-y-4 border-t border-border-standard pt-8">
         <SectionHeader title="Role targeting guidance" />
         {loading ? (
           <Skeleton lines={5} />
@@ -134,7 +134,7 @@ export default function StrategyNarrativeClient({
               </div>
               <Bullets items={whereToFocus} />
             </div>
-            <div className="space-y-2 border-t border-[color:var(--color-border-subtle)] pt-4">
+            <div className="space-y-2 border-t border-border-standard pt-4">
               <div className="text-[11px] font-semibold uppercase tracking-[0.03em] text-[color:var(--color-text-muted)]">
                 Where to avoid
               </div>
@@ -144,7 +144,7 @@ export default function StrategyNarrativeClient({
         )}
       </section>
 
-      <section className="space-y-4 border-t border-[color:var(--color-border-subtle)] pt-8">
+      <section className="space-y-4 border-t border-border-standard pt-8">
         <SectionHeader title="Positioning tradeoffs" />
         {loading ? (
           <Skeleton lines={3} />
@@ -155,9 +155,9 @@ export default function StrategyNarrativeClient({
         )}
       </section>
 
-      <Card intent="info" padding="lg">
+      <Card intent="info" padding="lg" className="cm-guidance">
         <div className="space-y-3">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] opacity-80">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em]">
             Narrative to tell
           </div>
           {loading ? (
@@ -165,15 +165,15 @@ export default function StrategyNarrativeClient({
           ) : pending ? (
             <div className="min-h-[5rem]" />
           ) : (
-            <p className="text-[16px] italic leading-[1.7] text-[color:var(--color-text-primary)]">
+            <p className="text-[16px] italic leading-[1.7] text-[color:var(--color-body)]">
               {narrative}
             </p>
           )}
         </div>
       </Card>
 
-      <section className="space-y-4 border-t border-[color:var(--color-border-subtle)] pt-8">
-        <SectionHeader title="Risks" />
+      <section className="space-y-4 border-t border-border-standard pt-8">
+        <SectionHeader title="Risks" className="cm-risk" />
         {loading ? (
           <Skeleton lines={2} />
         ) : pending ? (

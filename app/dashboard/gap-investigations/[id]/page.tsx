@@ -52,7 +52,7 @@ export default async function GapInvestigationPage({ params }: PageProps) {
         <div className="mt-6">
           <Link
             href="/dashboard"
-            className="inline-flex items-center rounded-[6px] border border-[color:var(--color-border-standard)] bg-[color:var(--color-surface)] px-4 py-2 text-[13px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)]"
+            className="inline-flex items-center rounded-[6px] border cm-secondary px-4 py-2 text-[13px] font-medium"
           >
             Back to dashboard
           </Link>
@@ -85,7 +85,7 @@ export default async function GapInvestigationPage({ params }: PageProps) {
           </span>
         )}
         {gap?.gap_code && <span>Code: {gap.gap_code}</span>}
-        <Link href={backHref} className="underline hover:opacity-80">
+        <Link href={backHref} className="underline">
           Back to analysis
         </Link>
       </div>

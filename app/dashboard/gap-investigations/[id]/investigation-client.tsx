@@ -51,6 +51,16 @@ const TARGET_ROLE_FIT_LABEL: Record<TargetRoleFitStatus, string> = {
   does_not_meet: "Does not meet",
 };
 
+const assessmentColor: Record<UnderlyingCapabilityStatus | ResumeEvidenceStatus | TargetRoleFitStatus, string> = {
+  demonstrated: "text-success-text",
+  demonstrates: "text-success-text",
+  meets: "text-success-text",
+  partial: "text-caution-text",
+  not_demonstrated: "text-danger-text",
+  does_not_demonstrate: "text-danger-text",
+  does_not_meet: "text-danger-text",
+};
+
 const SOURCE_LABEL = {
   resume: "From résumé",
   user: "From your answer",
@@ -212,12 +222,12 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
       {/* Conversation column */}
-      <div className="md:col-span-2 space-y-4">
+      <div className="md:col-span-2 min-w-0 break-words space-y-4">
         <SessionIdentity investigation={{ ...investigation, saved_answer_count: savedAnswers }} />
         {concluded && investigation.conclusion && (
-          <Card intent="info" padding="lg">
+          <Card intent="info" padding="lg" className="cm-guidance">
             <div className="space-y-3">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] opacity-80">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.06em]">
                 Investigation concluded
               </div>
 
@@ -226,31 +236,31 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
                 investigation.target_role_fit) && (
                 <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {investigation.underlying_capability && (
-                    <div className="rounded-[6px] border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface)] px-3 py-2">
+                    <div className="rounded-[6px] border border-border-standard bg-surface px-3 py-2">
                       <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[color:var(--color-text-muted)]">
                         Underlying capability
                       </dt>
-                      <dd className="text-[14px] font-semibold text-[color:var(--color-text-primary)] mt-0.5">
+                      <dd className={`text-[14px] font-semibold mt-0.5 ${assessmentColor[investigation.underlying_capability] ?? "text-text-secondary"}`}>
                         {UNDERLYING_CAPABILITY_LABEL[investigation.underlying_capability]}
                       </dd>
                     </div>
                   )}
                   {investigation.resume_evidence && (
-                    <div className="rounded-[6px] border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface)] px-3 py-2">
+                    <div className="rounded-[6px] border border-border-standard bg-surface px-3 py-2">
                       <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[color:var(--color-text-muted)]">
                         Resume evidence
                       </dt>
-                      <dd className="text-[14px] font-semibold text-[color:var(--color-text-primary)] mt-0.5">
+                      <dd className={`text-[14px] font-semibold mt-0.5 ${assessmentColor[investigation.resume_evidence] ?? "text-text-secondary"}`}>
                         {RESUME_EVIDENCE_LABEL[investigation.resume_evidence]}
                       </dd>
                     </div>
                   )}
                   {investigation.target_role_fit && (
-                    <div className="rounded-[6px] border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface)] px-3 py-2">
+                    <div className="rounded-[6px] border border-border-standard bg-surface px-3 py-2">
                       <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[color:var(--color-text-muted)]">
                         Target-role fit
                       </dt>
-                      <dd className="text-[14px] font-semibold text-[color:var(--color-text-primary)] mt-0.5">
+                      <dd className={`text-[14px] font-semibold mt-0.5 ${assessmentColor[investigation.target_role_fit] ?? "text-text-secondary"}`}>
                         {TARGET_ROLE_FIT_LABEL[investigation.target_role_fit]}
                       </dd>
                     </div>
@@ -260,17 +270,17 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
 
               {investigation.residual_gap && (
                 <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[color:var(--color-text-muted)]">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-caution-text">
                     Remaining gap
                   </div>
-                  <p className="text-[14px] leading-[1.6] text-[color:var(--color-text-primary)] mt-0.5">
+                  <p className="text-[14px] leading-[1.6] text-[color:var(--color-body)] mt-0.5">
                     {investigation.residual_gap}
                   </p>
                 </div>
               )}
 
               {investigation.conclusion_summary && (
-                <p className="text-[14px] leading-[1.6] text-[color:var(--color-text-primary)] whitespace-pre-wrap">
+                <p className="text-[14px] leading-[1.6] text-[color:var(--color-body)] whitespace-pre-wrap">
                   {investigation.conclusion_summary}
                 </p>
               )}
@@ -332,14 +342,14 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
               key={t.id}
               className={
                 t.role === "assistant"
-                  ? "rounded-[6px] border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface)] px-4 py-3"
-                  : "rounded-[6px] bg-[color:var(--color-surface-elevated)] px-4 py-3 ml-6"
+                  ? "rounded-[6px] border border-border-standard bg-surface text-text-primary px-4 py-3"
+                  : "rounded-[6px] bg-info-bg text-info-text px-4 py-3 ml-6"
               }
             >
-              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[color:var(--color-text-muted)] mb-1">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] mb-1">
                 {t.role === "assistant" ? t.id === currentQuestionId ? "CareerMind · Current question" : "CareerMind" : "You · Saved response"}
               </div>
-              <p className="text-[14px] leading-[1.6] text-[color:var(--color-text-primary)] whitespace-pre-wrap">
+              <p className="text-[14px] leading-[1.6] text-[color:var(--color-body)] whitespace-pre-wrap">
                 {t.content}
               </p>
             </div>
@@ -383,7 +393,7 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
               <button
                 onClick={submitTurn}
                 disabled={sending || savingEvidence || content.trim().length === 0}
-                className="inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+                className="inline-flex items-center rounded-[6px] cm-primary px-4 py-2 text-[13px] font-medium disabled:opacity-50"
               >
                 {sending ? "Thinking…" : "Send"}
               </button>
@@ -398,7 +408,7 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
         )}
       </div>
 
-      <section id="evidence-review" aria-labelledby="evidence-title" className="min-w-0 space-y-3 scroll-mt-6 text-[13px] [overflow-wrap:anywhere]">
+      <section id="evidence-review" aria-labelledby="evidence-title" className="md:col-span-1 min-w-0 space-y-3 scroll-mt-6 text-[13px] [overflow-wrap:anywhere]">
         <h2 id="evidence-title" className="text-[14px] font-semibold">Evidence review</h2>
         <p className="text-[color:var(--color-text-secondary)]">
           {!evidence.length ? "Evidence will appear here as the investigation progresses." :
@@ -434,7 +444,7 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
         {concluded && candidates.length > 0 && (
           <div className="space-y-2">
             <button type="button" disabled={savingEvidence || !selected.size || !!editingId || !!reviewError}
-              className="rounded-md bg-[color:var(--color-accent-ink)] px-3 py-2 text-white disabled:opacity-50"
+              className="rounded-md cm-primary px-3 py-2 disabled:opacity-50"
               onClick={approveSelection}>Approve selected ({selected.size})</button>
             <p className="text-[12px]">Only checked statements will be added. Approval runs no AI check and leaves your conclusion unchanged.</p>
           </div>
@@ -456,7 +466,7 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
             if (items.length === 1) return cards;
             const source = items[0].source_type === "user" ? "answer" : "passage";
             return (
-              <details key={key} className="group rounded-md border border-[color:var(--color-border-subtle)]">
+              <details key={key} className="group rounded-md border border-border-standard bg-surface">
                 <summary className="cursor-pointer p-3">
                   <span className="group-open:hidden">{items[0].user_edit || items[0].claim}</span>
                   <span className="hidden group-open:inline">Hide details</span>
@@ -518,9 +528,9 @@ function EvidenceCard({
       : "neutral";
 
   return (
-    <div className="rounded-[6px] border border-[color:var(--color-border-subtle)] bg-[color:var(--color-surface)] px-3 py-3 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[color:var(--color-text-muted)]">
+    <div className="rounded-[6px] border border-border-standard bg-surface px-3 py-3 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-primary">
           {SOURCE_LABEL[ev.source_type]}
           {ev.evidence_level ? ` · ${ev.evidence_level}` : ""}
         </div>
@@ -528,7 +538,7 @@ function EvidenceCard({
       </div>
 
       {!editing ? (
-        <p className="text-[13px] leading-[1.5] text-[color:var(--color-text-primary)]">
+        <p className="text-[13px] leading-[1.5] text-[color:var(--color-body)]">
           {ev.user_edit || ev.claim}
         </p>
       ) : (
@@ -588,7 +598,7 @@ function EvidenceCard({
             <button
               disabled={disabled || !editText.trim()}
               onClick={() => save("edited", editText.trim())}
-              className="rounded-[6px] bg-[color:var(--color-accent-ink)] px-2.5 py-1 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+              className="rounded-[6px] cm-primary px-2.5 py-1 text-[12px] font-medium disabled:opacity-50"
             >
               Save edit
             </button>
@@ -598,7 +608,7 @@ function EvidenceCard({
                 setEditing(false);
                 setEditText(ev.user_edit || ev.claim);
               }}
-              className="rounded-[6px] border border-[color:var(--color-border-standard)] px-2.5 py-1 text-[12px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)]"
+              className="rounded-[6px] border cm-secondary px-2.5 py-1 text-[12px] font-medium"
             >
               Cancel
             </button>
@@ -608,7 +618,7 @@ function EvidenceCard({
             <button
               disabled={disabled || includedInPlanCheck(ev)}
               onClick={() => ev.user_edit ? save("edited", ev.user_edit) : save("confirmed")}
-              className="rounded-[6px] border border-[color:var(--color-border-standard)] px-2.5 py-1 text-[12px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)] disabled:opacity-50"
+              className="rounded-[6px] border cm-secondary px-2.5 py-1 text-[12px] font-medium disabled:opacity-50"
             >
               {ev.user_edit ? "Confirm edit" : "Confirm"}
             </button>
@@ -618,14 +628,14 @@ function EvidenceCard({
                 setEditText(ev.user_edit || ev.claim);
                 setEditing(true);
               }}
-              className="rounded-[6px] border border-[color:var(--color-border-standard)] px-2.5 py-1 text-[12px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)]"
+              className="rounded-[6px] border cm-secondary px-2.5 py-1 text-[12px] font-medium"
             >
               Edit
             </button>
             <button
               disabled={disabled}
               onClick={() => save("rejected")}
-              className="rounded-[6px] border border-[color:var(--color-border-standard)] px-2.5 py-1 text-[12px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)] disabled:opacity-50"
+              className="rounded-[6px] border border-[color:var(--color-border-standard)] px-2.5 py-1 text-[12px] font-medium text-danger-text hover:bg-danger-bg disabled:opacity-50"
             >
               Reject
             </button>

@@ -74,8 +74,8 @@ export default function HistoryList({
               className={
                 "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium transition " +
                 (active
-                  ? "bg-[color:var(--color-accent-ink)] text-white border-[color:var(--color-accent-ink)]"
-                  : "bg-[color:var(--color-surface)] text-[color:var(--color-text-secondary)] border-[color:var(--color-border-standard)] hover:border-[color:var(--color-text-primary)]")
+                  ? "bg-[color:var(--color-text-primary)] text-white border-[color:var(--color-text-primary)]"
+                  : "bg-[color:var(--color-surface)] text-[color:var(--color-text-secondary)] border-[color:var(--color-control)] hover:border-[color:var(--color-text-primary)]")
               }
               aria-pressed={active}
             >
@@ -84,7 +84,7 @@ export default function HistoryList({
                 className={
                   "text-[11px] " +
                   (active
-                    ? "text-white/70"
+                    ? "text-[#DBEAFE]"
                     : "text-[color:var(--color-text-muted)]")
                 }
               >
@@ -114,11 +114,11 @@ export default function HistoryList({
             <Link
               key={a.id}
               href={`/dashboard/${a.id}`}
-              className="block px-4 py-3 hover:bg-[color:var(--color-surface-elevated)] transition-colors"
+              className="block px-4 py-3 cm-card-link cm-list-row transition-colors"
             >
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <span className="text-[11px] uppercase tracking-[0.03em] text-[color:var(--color-text-muted)] whitespace-nowrap">
                       {new Date(a.created_at).toLocaleString()}
                     </span>
@@ -128,7 +128,7 @@ export default function HistoryList({
                       </Badge>
                     )}
                   </div>
-                  <div className="text-[14px] text-[color:var(--color-text-primary)] line-clamp-2">
+                  <div className="text-[14px] text-[color:var(--color-body)] line-clamp-2">
                     {a.summary || "No summary"}
                   </div>
                 </div>
@@ -148,7 +148,7 @@ export default function HistoryList({
         <div className="text-center">
           <Link
             href="?all=1"
-            className="inline-block rounded-[6px] border border-[color:var(--color-border-standard)] px-4 py-2 text-[13px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)]"
+            className="inline-block rounded-[6px] border cm-secondary px-4 py-2 text-[13px] font-medium"
           >
             Show all analyses ({totalAnalyses})
           </Link>

@@ -227,12 +227,12 @@ export default async function AnalysisDetailPage({ params }: PageProps) {
       <VerdictHero verdict={verdict} summary={positioningSummary} />
 
       {nextBestAction && (
-        <Card intent="info" padding="lg">
+        <Card intent="info" padding="lg" className="cm-guidance">
           <div className="space-y-2">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.06em] opacity-80">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.06em]">
               Job-specific guidance
             </div>
-            <p className="text-[15px] leading-[1.6] text-[color:var(--color-text-primary)]">
+            <p className="text-[15px] leading-[1.6] text-[color:var(--color-body)]">
               {nextBestAction}
             </p>
           </div>
@@ -404,15 +404,15 @@ function WhatsNext({
   if (jobsCount === 0) return null;
 
   return (
-    <Card intent="info" padding="lg">
+    <Card intent="info" padding="lg" className="cm-guidance">
       <div className="space-y-3">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.06em] opacity-80">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.06em]">
           What&apos;s next
         </div>
         <div className="text-[16px] font-semibold text-[color:var(--color-text-primary)]">
           {title}
         </div>
-        <p className="text-[14px] leading-[1.6] text-[color:var(--color-text-primary)]">
+        <p className="text-[14px] leading-[1.6] text-[color:var(--color-body)]">
           {body}
         </p>
         <div className="flex flex-wrap gap-2 pt-1">
@@ -422,8 +422,8 @@ function WhatsNext({
               href={c.href}
               className={
                 c.primary
-                  ? "inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
-                  : "inline-flex items-center rounded-[6px] border border-[color:var(--color-border-standard)] bg-[color:var(--color-surface)] px-4 py-2 text-[13px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)]"
+                  ? "inline-flex items-center rounded-[6px] cm-primary px-4 py-2 text-[13px] font-medium"
+                  : "inline-flex items-center rounded-[6px] border cm-secondary px-4 py-2 text-[13px] font-medium"
               }
             >
               {c.label}

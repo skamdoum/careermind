@@ -22,7 +22,7 @@ export default function MetaStrip({ items, className = "" }: MetaStripProps) {
   return (
     <div
       className={
-        "rounded-[6px] bg-[color:var(--color-surface-elevated)] px-4 py-3 " +
+        "rounded-[6px] bg-[color:var(--color-metadata)] px-4 py-3 " +
         "flex flex-wrap gap-x-6 gap-y-2 text-[13px] " +
         (className || "")
       }

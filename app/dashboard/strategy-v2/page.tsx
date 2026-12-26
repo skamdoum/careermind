@@ -25,7 +25,7 @@ function StrategyEmpty({ analysesCount }: { analysesCount: number }) {
         action={
           <Link
             href="/dashboard/goals"
-            className="inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
+            className="inline-flex items-center rounded-[6px] cm-primary px-4 py-2 text-[13px] font-medium"
           >
             Go to your career goal
           </Link>

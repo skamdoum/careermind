@@ -6,7 +6,8 @@ export type CardIntent =
   | "caution"
   | "danger"
   | "info"
-  | "warm";
+  | "warm"
+  | "focus";
 export type CardPadding = "sm" | "md" | "lg";
 
 type CardProps = {
@@ -28,6 +29,7 @@ const INTENT_CLASSES: Record<CardIntent, string> = {
     "bg-[color:var(--color-danger-bg)] border-[color:var(--color-danger-border)] text-[color:var(--color-danger-text)]",
   info:
     "bg-[color:var(--color-info-bg)] border-[color:var(--color-info-border)] text-[color:var(--color-info-text)]",
+  focus: "bg-text-primary border-text-primary text-white",
   // Warm terracotta surface — reserved for prioritized-focus intelligence
   // (Recommended Focus card). Body text stays primary; the eyebrow
   // above the surface can use the warm-accent color for its label to

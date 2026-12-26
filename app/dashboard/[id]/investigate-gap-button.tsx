@@ -65,7 +65,7 @@ export default function InvestigateGapButton({ gapId, className, saved, loadErro
       ) : <button
         onClick={start}
         disabled={busy}
-        className="inline-flex items-center rounded-[6px] border border-[color:var(--color-border-standard)] bg-[color:var(--color-surface)] px-3 py-1.5 text-[12px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)] disabled:opacity-50"
+        className="inline-flex items-center rounded-[6px] border cm-secondary px-3 py-1.5 text-[12px] font-medium disabled:opacity-50"
       >
         {busy ? "Starting…" : "Investigate this gap"}
       </button>}

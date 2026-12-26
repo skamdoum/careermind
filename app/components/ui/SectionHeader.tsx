@@ -47,7 +47,7 @@ export default function SectionHeader({
       {(meta || action) && (
         <div className="flex items-center gap-3 flex-shrink-0">
           {meta && (
-            <span className="text-[12px] text-[color:var(--color-text-muted)]">
+            <span className="cm-count text-[12px] bg-surface-elevated text-text-primary">
               {meta}
             </span>
           )}

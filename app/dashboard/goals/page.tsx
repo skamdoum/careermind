@@ -76,7 +76,7 @@ function GoalsListContent() {
           goals && goals.length > 0 ? (
             <Link
               href="/dashboard/goals/new"
-              className="inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
+              className="inline-flex items-center rounded-[6px] cm-primary px-4 py-2 text-[13px] font-medium"
             >
               New career goal
             </Link>
@@ -157,7 +157,7 @@ function GoalsListContent() {
           <div>
             <Link
               href="/dashboard/goals/new"
-              className="inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-4 py-2 text-[14px] font-medium text-white hover:opacity-90"
+              className="inline-flex items-center rounded-[6px] cm-primary px-4 py-2 text-[14px] font-medium"
             >
               Create your first career goal
             </Link>
@@ -171,7 +171,7 @@ function GoalsListContent() {
             <Link
               key={g.id}
               href={`/dashboard/goals/${g.id}`}
-              className="block rounded-[6px] border border-[color:var(--color-border-standard)] bg-[color:var(--color-surface)] p-5 hover:border-[color:var(--color-text-primary)] transition-colors"
+              className="block rounded-[6px] border border-[color:var(--color-border-standard)] bg-[color:var(--color-surface)] p-5 cm-card-link transition-colors"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="text-[15px] font-semibold text-[color:var(--color-text-primary)] min-w-0">

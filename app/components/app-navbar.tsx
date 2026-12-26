@@ -51,20 +51,20 @@ export default function AppNavbar() {
   };
 
   const tabClass = (href: string) =>
-    "relative py-3 text-[14px] font-medium transition-colors " +
+    "relative shrink-0 whitespace-nowrap py-3 text-[14px] lg:text-[15px] transition-colors " +
     (isActive(href)
-      ? "text-[color:var(--color-text-primary)] after:absolute after:left-0 after:right-0 after:-bottom-px after:h-[3px] after:bg-[color:var(--color-brand-blue)]"
-      : "text-[color:var(--color-text-secondary)] hover:text-[color:var(--color-text-primary)]");
+      ? "text-white font-semibold lg:font-medium after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[3px] after:bg-[#93C5FD]"
+      : "font-medium text-[#DBEAFE] hover:text-white hover:underline");
 
   return (
-    <nav className="border-b border-[color:var(--color-border-subtle)] bg-[color:var(--color-page)]">
-      <div className="mx-auto max-w-[72rem] px-6">
-        <div className="flex h-14 items-center gap-8">
+    <nav className="border-b border-transparent lg:border-b-0 bg-text-primary">
+      <div className="mx-auto max-w-[72rem] px-3 sm:px-6">
+        <div className="flex h-14 lg:h-[68px] items-center gap-2 sm:gap-8">
           <Link
             href="/"
-            className="text-[15px] font-semibold tracking-[-0.01em] text-[color:var(--color-text-primary)]"
+            className="text-[15px] lg:text-[18px] font-semibold tracking-[-0.01em] text-white"
           >
-            CareerMind
+            Career<span className="text-[#93C5FD]">Mind</span>
           </Link>
 
           {/*
@@ -73,42 +73,50 @@ export default function AppNavbar() {
             Action Plan → History. New users land on Goals via the
             login redirect; Overview only pays off once analyses exist.
           */}
-          <div className="flex items-center gap-6 flex-1 min-w-0 overflow-x-auto">
+          <div className="flex items-center gap-3 sm:gap-6 flex-1 min-w-0 overflow-x-auto">
             <Link
               href="/dashboard/goals"
+              aria-current={isActive("/dashboard/goals") ? "page" : undefined}
               className={tabClass("/dashboard/goals")}
             >
               Goals
             </Link>
-            <Link href="/dashboard" className={tabClass("/dashboard")}>
+            <Link
+              href="/dashboard"
+              aria-current={isActive("/dashboard") ? "page" : undefined}
+              className={tabClass("/dashboard")}
+            >
               Overview
             </Link>
             <Link
               href="/dashboard/strategy-v2"
+              aria-current={isActive("/dashboard/strategy-v2") ? "page" : undefined}
               className={tabClass("/dashboard/strategy-v2")}
             >
               Strategy
             </Link>
             <Link
               href="/dashboard/strategy"
+              aria-current={isActive("/dashboard/strategy") ? "page" : undefined}
               className={tabClass("/dashboard/strategy")}
             >
               Action Plan
             </Link>
             <Link
               href="/dashboard/history"
+              aria-current={isActive("/dashboard/history") ? "page" : undefined}
               className={tabClass("/dashboard/history")}
             >
               History
             </Link>
           </div>
 
-          <div className="flex items-center gap-4 flex-shrink-0">
+          <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
             {userEmail && <ProfileSwitcher userEmail={userEmail} />}
             <button
               type="button"
               onClick={handleSignOut}
-              className="text-[13px] text-[color:var(--color-text-secondary)] hover:text-[color:var(--color-text-primary)]"
+              className="text-[13px] font-medium text-[#DBEAFE] hover:text-white hover:underline"
             >
               Sign out
             </button>

@@ -35,7 +35,7 @@ export default function PlanRecommendationSection({ investigationId, includedCou
       {includedCount ? `${includedCount} ${includedCount === 1 ? "claim" : "claims"} included. Unchecked and unapproved statements are excluded.`
         : "Review and approve evidence before checking your plan."}{" "}
       <a href="#evidence-review" className="underline">Review evidence</a></p>
-    <button onClick={checkPlan} disabled={busy || savingEvidence || !includedCount} className="rounded-[6px] bg-[color:var(--color-accent-ink)] text-white px-3 py-2 text-[13px] disabled:opacity-50">{busy ? "Checking…" : "Check existing actions"}</button>
+    <button onClick={checkPlan} disabled={busy || savingEvidence || !includedCount} className="rounded-[6px] cm-primary px-3 py-2 text-[13px] disabled:opacity-50">{busy ? "Checking…" : "Check existing actions"}</button>
     {error && <p role="alert" className="text-[13px] text-[color:var(--color-danger-text)]">{error}</p>}
     {result && <RecommendationResult result={result} />}
     <p className="text-[12px] text-[color:var(--color-text-muted)]">Your Action Plan has not been modified. This AI check suggests changes and may use one AI unit.</p>

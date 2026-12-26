@@ -2,6 +2,7 @@ import { structuredResponse, syntheticRequirements } from "./structured-response
 import { usageStoreDouble } from "./usage-store-double";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Only network boundaries are doubled; production handlers and guards execute. */
 import assert from "node:assert/strict";
+import { resumeInput } from "../../app/analyze/resume-input";
 import Module, { createRequire } from "node:module";
 import { test } from "node:test";
 const require = createRequire(import.meta.url);
@@ -113,6 +114,36 @@ for (const path of [`${B}/foreign.txt`, `${U}/../x`, `${U}/%2fsecret`, `${U}//x`
 test("registration preserves owned timestamp convention and server ownership", async () => { reset(); const r = await register(request({ filePath: `${U}/123.txt`, fileName: "synthetic.txt", user_id: B, career_profile_id: B })); assert.equal(r.status, 200); const row = (await r.json()).data; assert.equal(row.user_id, U); assert.equal(row.career_profile_id, P); assert.deepEqual(downloads, []); });
 test("analyze latest fallback is scoped to the active user/profile", async () => { reset(); db.resumes.push({ ...db.resumes[0], id: "foreign-latest", user_id: B, created_at: "2027" }); const r = await analyze(request({ jobDescription: "Job" })); assert.equal(r.status, 200); assert.deepEqual(downloads, [`${U}/123.txt`]); });
 test("analyze pasted text remains supported without a file", async () => { reset(); const r = await analyze(request({ resumeText: "Synthetic pasted text", jobDescription: "Job" })); assert.equal(r.status, 200); assert.deepEqual(downloads, []); assert.deepEqual(uploads, []); assert.equal(generations.length, 1); });
+test("one-off analysis sends pasted text without a null file ID and preserves the exact source", async () => {
+  reset();
+  db.resumes = [];
+  const resumeText = "  Synthetic résumé\nProduct strategy and analytics  ";
+  const req = request({ ...resumeInput(null, resumeText), jobDescription: "Synthetic PM job" });
+  assert.deepEqual(await req.clone().json(), { resumeText, jobDescription: "Synthetic PM job" });
+  const response = await analyze(req);
+  assert.equal(response.status, 200);
+  assert.deepEqual(db.analyses.at(-1)!.raw_json[RESUME_SOURCE_KEY], textSource(resumeText));
+  assert.deepEqual(downloads, []);
+  assert.deepEqual(uploads, []);
+  assert.equal(generations.length, 1);
+});
+
+test("one-off analysis sends only the selected file ID even with stale pasted text", async () => {
+  reset();
+  const source = resumeInput({ id: R }, "Unused paste");
+  assert.deepEqual(source, { resume_id: R });
+  const response = await analyze(request({ ...source, jobDescription: "Synthetic PM job" }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(downloads, [`${U}/123.txt`]);
+  assert.equal(JSON.stringify(generations).includes("Unused paste"), false);
+});
+
+test("a null file reference still fails before quota, downloads or AI work", async () => {
+  reset();
+  await denied(analyze, { ...analysisBody(), resume_id: null }, 400);
+  assert.equal(claims, 0);
+});
+
 for (const reference of [{ resume_id: {} }, { resume_id: "" }, { latestResume: { file_path: `${B}/foreign.txt` } }, { resume_id: R, latestResume: { id: B } }]) test(`analyze malformed reference never falls back ${JSON.stringify(reference)}`, async () => { reset(); await denied(analyze, { ...analysisBody(), resume_id: undefined, ...reference }, 400); });
 test("analyze legacy latestResume.id ignores forged client metadata", async () => { reset(); const r = await analyze(request({ latestResume: { id: R, file_path: `${B}/foreign.txt` }, jobDescription: "Job" })); assert.equal(r.status, 200); assert.deepEqual(downloads, [`${U}/123.txt`]); });
 test("investigation missing explicit resume never substitutes a newer owned file", async () => { reset(); db.analyses[0].resume_id = "missing"; db.analyses[0].raw_json[RESUME_SOURCE_KEY].resume_id = "missing"; await denied(investigate, invBody(), 404); });

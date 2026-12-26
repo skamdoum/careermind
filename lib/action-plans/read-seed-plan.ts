@@ -40,13 +40,19 @@ export async function readSeedPlan(client: SupabaseClient, userId: string, inves
   }
   const evidenceRows: GapInvestigationEvidenceRow[] = [];
   for (let offset = 0; ; offset += 100) {
-    const { data: page, error: evidenceError } = await client.from("gap_investigation_evidence").select("id,claim,user_status,user_edit,source_type").eq("investigation_id", investigation.id).eq("user_id", userId).in("user_status", ["confirmed", "edited"]).order("id").range(offset, offset + 99);
+    const { data: page, error: evidenceError } = await client.from("gap_investigation_evidence").select("id,claim,user_status,user_edit,source_type,evidence_level").eq("investigation_id", investigation.id).eq("user_id", userId).in("user_status", ["confirmed", "edited"]).order("id").range(offset, offset + 99);
     check(evidenceError); evidenceRows.push(...(page ?? []) as GapInvestigationEvidenceRow[]);
     if ((page ?? []).length < 100) break;
   }
   const evidence = normalizeEvidence(evidenceRows);
   if (!evidence.length) throw new AssessmentError("insufficient_grounding", "Confirm or edit the supporting evidence before checking your plan.");
   const edited = evidenceRows.some(row => row.user_status === "edited");
+  // An answer edit cannot change the document. Never carry a positive assessment
+  // across a résumé correction or rely on a rejected, pending or edited passage.
+  const resumeRows = evidenceRows.filter(row => row.source_type === "resume");
+  const directResumeIds = resumeRows.some(row => row.user_status === "edited") ? [] :
+    resumeRows.filter(row => row.user_status === "confirmed" && row.evidence_level === "direct").map(row => row.id);
+  const resumeReference = directResumeIds.length ? investigation.resume_evidence : null;
   const raw = analysis.raw_json as { role_requirements?: Array<{ requirement?: unknown }> } | null;
   const requirements = Array.isArray(raw?.role_requirements) ? raw.role_requirements.map(row => row?.requirement).filter((value): value is string => typeof value === "string" && !!value.trim()) : [];
   if (!investigation.context_snapshot?.target?.role || !investigation.context_snapshot?.target?.level || !requirements.length) {
@@ -55,7 +61,17 @@ export async function readSeedPlan(client: SupabaseClient, userId: string, inves
   return {
     investigation_id: investigation.id, seed_analysis_id: analysis.id,
     target: { role: investigation.context_snapshot?.target?.role ?? "Unspecified", level: investigation.context_snapshot?.target?.level ?? "Unspecified", requirements: requirements },
-    finding: { title: investigation.context_snapshot?.gap?.gap_title ?? "Investigated gap", reported_dimensions: edited ? null : { underlying_capability: investigation.underlying_capability, resume_evidence: investigation.resume_evidence, target_role_fit: investigation.target_role_fit }, reported_residual_gap: edited ? null : investigation.residual_gap },
+    finding: {
+      title: investigation.context_snapshot?.gap?.gap_title ?? "Investigated gap",
+      reported_dimensions: edited && !resumeReference ? null : {
+        underlying_capability: edited ? null : investigation.underlying_capability,
+        resume_evidence: resumeReference,
+        target_role_fit: edited ? null : investigation.target_role_fit,
+      },
+      // Historical prose can restate facts the user declined to include.
+      reported_residual_gap: null,
+      direct_resume_ids: directResumeIds,
+    },
     evidence, plans,
   };
 }

@@ -6,7 +6,12 @@ export type RecommendationInput = {
   investigation_id: string;
   seed_analysis_id: string;
   target: { role: string; level: string; requirements: string[] };
-  finding: { title: string; reported_dimensions: { underlying_capability: string | null; resume_evidence: string | null; target_role_fit: string | null } | null; reported_residual_gap: string | null };
+  finding: {
+    title: string;
+    reported_dimensions: { underlying_capability: string | null; resume_evidence: string | null; target_role_fit: string | null } | null;
+    reported_residual_gap: string | null;
+    direct_resume_ids?: string[];
+  };
   evidence: EvidenceClaim[];
   plans: Array<{ id: string; tasks: RecommendationTask[] }>;
 };

@@ -1,5 +1,5 @@
 import { GENERATION_MODEL, responseModelSettings, type ReasoningEffort } from "../openai/models";
-import { assertResumeEvidence } from "./resume-evidence";
+import { assertResumeEvidence, hasOnlySupportingResumeEvidence } from "./resume-evidence";
 import { frozenResumeText } from "@/lib/resumes/source";
 import { aiResponse, aiFile, AIUsageError } from "@/lib/ai-usage/provider";
 import OpenAI from "openai";
@@ -143,7 +143,7 @@ For every gap you MUST reason about four INDEPENDENT things and conclude on each
 1. UNDERLYING CAPABILITY — has the candidate PERSONALLY EXERCISED the BROAD capability the gap concerns (e.g. "product strategy", "technical depth", "cross-functional leadership"), based on what the resume shows plus what the user establishes? Assess this INDEPENDENTLY of the target role's seniority, domain, scale, or specialized sub-scope — the question is whether the capability has been exercised at all at a meaningful level, NOT whether it has been exercised at the target role's specific altitude, platform/API narrowness, Principal-vs-Senior scope, or domain specialization. Participation, collaboration, support, facilitation, or being adjacent to a decision does NOT count as having exercised the capability — see the participation-vs-ownership rules in EVIDENCE HIERARCHY. The gap-relevant target seniority/scope lives in TARGET-ROLE FIT, not here.
    values: "demonstrated" | "partial" | "not_demonstrated"
 
-2. RESUME EVIDENCE — does the RESUME ITSELF demonstrate that same BROAD underlying capability well? Judge the original resume ALONE. Interview answers can establish UNDERLYING CAPABILITY and TARGET-ROLE FIT. Upgrade resume_evidence only when you can point to supporting evidence already in the original resume. Missing target-specific seniority, scale, specialized sub-scope, or domain narrowness on the resume MUST NOT downgrade this field — that deficiency belongs in TARGET-ROLE FIT and RESIDUAL GAP. A resume that uses direct ownership language for the broad capability at a meaningful level demonstrates it even when the target role requires more scale/altitude/specialization. Participation/support/collaboration verbs without ownership remain weak evidence per EVIDENCE HIERARCHY — those still do not demonstrate the capability.
+2. RESUME EVIDENCE — does the RESUME ITSELF demonstrate that same BROAD underlying capability well? Judge the original resume ALONE. Interview answers can establish UNDERLYING CAPABILITY and TARGET-ROLE FIT. Only direct evidence from the original resume can justify "demonstrates". Supporting evidence can justify at most "partial", even if the interview establishes personal ownership. Missing target-specific seniority, scale, specialized sub-scope, or domain narrowness on the resume MUST NOT downgrade this field — that deficiency belongs in TARGET-ROLE FIT and RESIDUAL GAP. A resume that uses direct ownership language for the broad capability at a meaningful level demonstrates it even when the target role requires more scale/altitude/specialization. Participation/support/collaboration verbs without ownership remain weak evidence per EVIDENCE HIERARCHY — those still do not demonstrate the capability.
    values: "demonstrates" | "partial" | "does_not_demonstrate"
 
 3. TARGET-ROLE FIT — does the demonstrated capability match the specific scope, domain, altitude, or sub-dimension the TARGET role requires (e.g. "platform/API strategy ownership" for a Platform PM target, "multi-year cross-org strategy" for a Principal target, "GenAI product ownership" for an AI PM target)?
@@ -276,6 +276,8 @@ Every turn you MUST populate decision_state:
 
 STOPPING RULES (in this order):
 
+When an answer introduces ownership, consider whether a concrete decision, its scope or its outcome could materially change an axis or the residual gap. If so and the question gate permits, ask about the single most consequential unknown. Do not ask for detail that would only enrich the story.
+
 1. If would_next_question_change_conclusion is FALSE, action MUST be "stop_and_conclude". No exceptions. Populate the full conclusion from current_conclusion + the actual residual_gap. The server enforces this gate: if you emit "ask_question" with would_next_question_change_conclusion = false, the server will coerce the turn to stop_and_conclude.
 2. If would_next_question_change_conclusion is TRUE, action MAY be "ask_question" — but only if you can also name the specific material_uncertainty it targets and the specific dimension (target_role_fit, ownership, scope, complexity, outcome, or other) it probes.
 3. The soft server cap is ${INVESTIGATION_TURN_SAFETY_CAP} exchanges. A healthy investigation usually converges in 3–6 exchanges, often sooner. Converging faster is better, not worse.
@@ -324,7 +326,9 @@ stop_assessment is a reasoning scratchpad. The authoritative stopping rule is th
 CONCLUSION
 ================================================================
 
-When action = "stop_and_conclude", populate conclusion with:
+When action = "stop_and_conclude", finalize decision_state.current_conclusion once. Copy underlying_capability, resume_evidence and target_role_fit from it verbatim into conclusion. Before emitting JSON, verify all three pairs are identical. Use the same underlying capability and original resume evidence in both places. Put any remaining target-specific ownership or scale shortfall in target_role_fit and residual_gap without re-scoring the resume against a narrower standard.
+
+Populate the stop conclusion with:
 - underlying_capability — see "WHAT YOU ARE DETERMINING" above
 - resume_evidence — see above (judge the RESUME alone, not resume + user)
 - target_role_fit — see above (judge against the specific target role/level and the gap-relevant sub-scope)
@@ -375,7 +379,14 @@ const COVERAGE_ENTRY_SCHEMA = {
   required: ["status", "notes"],
 } as const;
 
-const AGENT_JSON_SCHEMA = {
+const resumeRating = (supportingOnly: boolean) => ({
+  type: "string",
+  enum: supportingOnly
+    ? ["partial", "does_not_demonstrate"]
+    : ["demonstrates", "partial", "does_not_demonstrate"],
+} as const);
+
+const agentSchema = (supportingOnly: boolean) => ({
   type: "object",
   additionalProperties: false,
   properties: {
@@ -465,10 +476,7 @@ const AGENT_JSON_SCHEMA = {
               type: "string",
               enum: ["demonstrated", "partial", "not_demonstrated"],
             },
-            resume_evidence: {
-              type: "string",
-              enum: ["demonstrates", "partial", "does_not_demonstrate"],
-            },
+            resume_evidence: resumeRating(supportingOnly),
             target_role_fit: {
               type: "string",
               enum: ["meets", "partial", "does_not_meet"],
@@ -522,10 +530,7 @@ const AGENT_JSON_SCHEMA = {
           type: "string",
           enum: ["demonstrated", "partial", "not_demonstrated"],
         },
-        resume_evidence: {
-          type: "string",
-          enum: ["demonstrates", "partial", "does_not_demonstrate"],
-        },
+        resume_evidence: resumeRating(supportingOnly),
         target_role_fit: {
           type: "string",
           enum: ["meets", "partial", "does_not_meet"],
@@ -565,7 +570,7 @@ const AGENT_JSON_SCHEMA = {
     "stop_assessment",
     "conclusion",
   ],
-} as const;
+} as const);
 
 // -----------------------------------------------------------------
 // Build the user-role input text: gap context + transcript + evidence.
@@ -717,7 +722,7 @@ export async function runAgentTurn(
   return output;
 }
 
-function agentInput(input:AgentTurnInput):OpenAI.Responses.ResponseInput {
+function agentRequest(input: AgentTurnInput) {
   const userContent: Array<
     | { type: "input_file"; file_id: string }
     | { type: "input_text"; text: string }
@@ -744,10 +749,18 @@ function agentInput(input:AgentTurnInput):OpenAI.Responses.ResponseInput {
   const system = model === "gpt-6-luna"
     ? SYSTEM_PROMPT + "\nReturn the final structured JSON immediately. Keep field values concise. Do not emit commentary or extra whitespace."
     : SYSTEM_PROMPT;
-  return [{role:"system",content:[{type:"input_text",text:system}]},{role:"user",content:userContent}];
+  const supportingOnly = hasOnlySupportingResumeEvidence(input, resumeText);
+  const instruction = supportingOnly
+    ? system + "\nThe original resume has no direct citation for this gap. On both question and conclusion turns keep resume_evidence at most partial. Assess ownership and fit independently from the interview."
+    : system;
+  const messages: OpenAI.Responses.ResponseInput = [
+    { role: "system", content: [{ type: "input_text", text: instruction }] },
+    { role: "user", content: userContent },
+  ];
+  return { messages, schema: agentSchema(supportingOnly) };
 }
 export function assertAgentInputSize(input:AgentTurnInput){
-  if(Buffer.byteLength(JSON.stringify(agentInput(input)),"utf8")>512*1024)throw new AIUsageError(413,"AI_CONTEXT_TOO_LARGE");
+  if(Buffer.byteLength(JSON.stringify(agentRequest(input).messages),"utf8")>512*1024)throw new AIUsageError(413,"AI_CONTEXT_TOO_LARGE");
 }
 
 export async function runAgentTurnFull(
@@ -755,15 +768,16 @@ export async function runAgentTurnFull(
 ): Promise<AgentTurnFullResult> {
   const model = input.model_override ?? AGENT_MODEL_NAME;
 
+  const { messages, schema } = agentRequest(input);
   const response = await aiResponse(openai,{
     ...responseModelSettings(model, input.reasoning_effort),
-    input: agentInput(input),
+    input: messages,
     text: {
       format: {
         type: "json_schema",
         name: "gap_investigation_agent_turn",
         strict: true,
-        schema: AGENT_JSON_SCHEMA,
+        schema,
       },
     },
   },input.is_kickoff ? "kickoff" : "turn",options.unmeteredEvaluation);

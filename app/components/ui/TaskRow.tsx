@@ -23,12 +23,8 @@ type TaskRowProps = {
 };
 
 function statusDotClass(status: TaskStatus): string {
-  // Warm terracotta marks active progress — per the product color
-  // meaning, "in progress" is the state that most deserves the eye,
-  // and warm accent is the reserved cue for that. Done stays semantic
-  // green; New stays neutral.
   if (status === "done") return "bg-[color:var(--color-success-text)]";
-  if (status === "in_progress") return "bg-[color:var(--color-warm-accent)]";
+  if (status === "in_progress") return "bg-brand-blue";
   return "bg-[color:var(--color-text-muted)]";
 }
 
@@ -57,8 +53,8 @@ export default function TaskRow({
 
   return (
     <div className={"px-4 py-3.5 " + (className || "")}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1.5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 grow basis-28 break-words space-y-1.5">
           {meta && (
             <div className="text-[11px] font-semibold uppercase tracking-[0.03em] text-[color:var(--color-text-muted)]">
               {meta}

@@ -61,9 +61,9 @@ export default function DropZone({
         "rounded-[6px] border border-dashed px-6 py-8 text-center transition " +
         (dragOver && !disabled
           ? "border-[color:var(--color-accent-ink)] bg-[color:var(--color-accent-ink-tint)] "
-          : "border-[color:var(--color-border-standard)] bg-[color:var(--color-surface-elevated)] ") +
+          : "border-[color:var(--color-control)] bg-[color:var(--color-surface-elevated)] ") +
         (disabled
-          ? "opacity-60 cursor-not-allowed "
+          ? "cursor-not-allowed "
           : "cursor-pointer hover:border-[color:var(--color-accent-ink)] ") +
         (className || "")
       }

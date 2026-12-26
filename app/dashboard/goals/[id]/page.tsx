@@ -227,7 +227,7 @@ export default function GoalDetailPage({ params }: PageProps) {
       <div className="text-[13px]">
         <Link
           href="/dashboard/goals"
-          className="text-[color:var(--color-text-muted)] hover:text-[color:var(--color-text-primary)]"
+          className="underline"
         >
           ← Back to Career Goals
         </Link>
@@ -246,7 +246,7 @@ export default function GoalDetailPage({ params }: PageProps) {
           action={
             <Link
               href="/dashboard/goals"
-              className="inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
+              className="inline-flex items-center rounded-[6px] cm-primary px-4 py-2 text-[13px] font-medium"
             >
               Back to Career Goals
             </Link>
@@ -271,7 +271,7 @@ export default function GoalDetailPage({ params }: PageProps) {
               <div className="flex items-center gap-2">
                 <Link
                   href={`/dashboard/goals/${id}/edit`}
-                  className="inline-flex items-center rounded-[6px] border border-[color:var(--color-border-standard)] px-3 py-1.5 text-[13px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)]"
+                  className="inline-flex items-center rounded-[6px] border cm-secondary px-3 py-1.5 text-[13px] font-medium"
                 >
                   Edit
                 </Link>
@@ -279,7 +279,7 @@ export default function GoalDetailPage({ params }: PageProps) {
                   type="button"
                   onClick={handleDelete}
                   disabled={deleting}
-                  className="text-[13px] text-[color:var(--color-text-muted)] hover:text-[color:var(--color-danger-text)] disabled:opacity-60 disabled:cursor-not-allowed underline underline-offset-2"
+                  className="text-[13px] text-danger-text disabled:cursor-not-allowed underline underline-offset-2"
                 >
                   {deleting ? "Deleting…" : "Delete"}
                 </button>
@@ -344,7 +344,7 @@ export default function GoalDetailPage({ params }: PageProps) {
                 jobs && jobs.length > 0 ? (
                   <Link
                     href={`/dashboard/goals/${id}/jobs/new`}
-                    className="inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-3 py-1.5 text-[13px] font-medium text-white hover:opacity-90"
+                    className="inline-flex items-center rounded-[6px] cm-primary px-3 py-1.5 text-[13px] font-medium"
                   >
                     Add target role
                   </Link>
@@ -378,7 +378,7 @@ export default function GoalDetailPage({ params }: PageProps) {
                 action={
                   <Link
                     href={`/dashboard/goals/${id}/jobs/new`}
-                    className="inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
+                    className="inline-flex items-center rounded-[6px] cm-primary px-4 py-2 text-[13px] font-medium"
                   >
                     Add target role
                   </Link>
@@ -396,7 +396,7 @@ export default function GoalDetailPage({ params }: PageProps) {
                     <Link
                       key={j.id}
                       href={`/dashboard/goals/${id}/jobs/${j.id}`}
-                      className="block rounded-[6px] border border-[color:var(--color-border-standard)] bg-[color:var(--color-surface)] p-4 hover:border-[color:var(--color-text-primary)] transition-colors"
+                      className="block rounded-[6px] border border-[color:var(--color-border-standard)] bg-[color:var(--color-surface)] p-4 cm-card-link transition-colors"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="text-[15px] font-semibold text-[color:var(--color-text-primary)] min-w-0">
@@ -455,7 +455,7 @@ export default function GoalDetailPage({ params }: PageProps) {
 
                 <div className="grid gap-6 md:grid-cols-2">
                   <div className="space-y-2">
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.03em] text-[color:var(--color-text-muted)]">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.03em] text-success-text">
                       Recurring strengths
                     </div>
                     {insights.recurring_signals.length > 0 ? (
@@ -469,7 +469,7 @@ export default function GoalDetailPage({ params }: PageProps) {
                               <div className="text-[14px] font-semibold text-[color:var(--color-text-primary)]">
                                 {item.label}
                               </div>
-                              <div className="text-[11px] uppercase tracking-[0.03em] text-[color:var(--color-text-muted)] whitespace-nowrap">
+                              <div className="cm-count text-[12px] bg-success-bg text-success-text">
                                 {item.count}/{insights.analyzed_role_count} ·{" "}
                                 {item.percentage}%
                               </div>
@@ -491,7 +491,7 @@ export default function GoalDetailPage({ params }: PageProps) {
                   </div>
 
                   <div className="space-y-2">
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.03em] text-[color:var(--color-text-muted)]">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.03em] text-caution-text">
                       Recurring gaps
                     </div>
                     {insights.recurring_gaps.length > 0 ? (
@@ -505,7 +505,7 @@ export default function GoalDetailPage({ params }: PageProps) {
                               <div className="text-[14px] font-semibold text-[color:var(--color-text-primary)]">
                                 {item.label}
                               </div>
-                              <div className="text-[11px] uppercase tracking-[0.03em] text-[color:var(--color-text-muted)] whitespace-nowrap">
+                              <div className="cm-count text-[12px] bg-caution-bg text-caution-text">
                                 {item.count}/{insights.analyzed_role_count} ·{" "}
                                 {item.percentage}%
                               </div>
@@ -526,18 +526,18 @@ export default function GoalDetailPage({ params }: PageProps) {
                   </div>
                 </div>
 
-                <Card intent="warm" padding="lg">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[color:var(--color-warm-accent)] mb-2">
+                <Card intent="focus" padding="lg">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-info-border mb-2">
                     Recommended focus
                   </div>
                   {insights.recommended_focus.length > 0 ? (
-                    <ul className="space-y-1 text-[15px] leading-[1.6] text-[color:var(--color-text-primary)]">
+                    <ul className="space-y-1 text-[15px] leading-[1.6] font-medium">
                       {insights.recommended_focus.map((line, i) => (
                         <li key={`focus-${i}`}>{line}</li>
                       ))}
                     </ul>
                   ) : (
-                    <div className="text-[14px] text-[color:var(--color-text-primary)]">
+                    <div className="text-[14px] font-medium">
                       Recommended focus appears once at least one gap recurs
                       across roles.
                     </div>

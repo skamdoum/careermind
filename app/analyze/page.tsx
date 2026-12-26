@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { resumeInput } from "./resume-input";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import AppShell from "@/app/components/app-shell";
@@ -135,14 +136,10 @@ export default function AnalyzePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId,
-          resumeText,
+          ...resumeInput(latestResume, resumeText),
           jobDescription,
           targetRole: "PM",
           targetLevel: "Senior",
-          // The server always resolves the actual file from this id
-          // against the user + active career profile. Client-supplied
-          // file_path / file_name metadata is deliberately not sent.
-          resume_id: latestResume?.id ?? null,
         }),
       });
 
@@ -201,7 +198,7 @@ export default function AnalyzePage() {
           />
 
           {latestResume ? (
-            <div className="rounded-[6px] bg-[color:var(--color-accent-ink-tint)] px-4 py-3">
+            <div className="rounded-[6px] border border-info-border bg-[color:var(--color-accent-ink-tint)] px-4 py-3">
               <div className="text-[11px] uppercase tracking-[0.03em] text-[color:var(--color-text-muted)]">
                 Current resume
               </div>
@@ -304,7 +301,7 @@ export default function AnalyzePage() {
             className={
               "w-full rounded-[6px] px-5 py-3 text-[14px] font-medium transition " +
               (canAnalyze
-                ? "bg-[color:var(--color-accent-ink)] text-white hover:opacity-90"
+                ? "cm-primary"
                 : "bg-[color:var(--color-surface-elevated)] text-[color:var(--color-text-muted)] cursor-not-allowed")
             }
           >
@@ -339,11 +336,11 @@ export default function AnalyzePage() {
           />
 
           {result.plan?.next_best_action && (
-            <Card intent="info" padding="lg">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] opacity-80 mb-2">
+            <Card intent="info" padding="lg" className="cm-guidance">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] mb-2">
                 Next best action
               </div>
-              <p className="text-[15px] leading-[1.6] text-[color:var(--color-text-primary)]">
+              <p className="text-[15px] leading-[1.6] text-[color:var(--color-body)]">
                 {result.plan.next_best_action}
               </p>
             </Card>
@@ -368,14 +365,14 @@ export default function AnalyzePage() {
           <div className="flex gap-3">
             <Link
               href="/dashboard"
-              className="inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
+              className="inline-flex items-center rounded-[6px] cm-primary px-4 py-2 text-[13px] font-medium"
             >
               Go to dashboard
             </Link>
             <button
               type="button"
               onClick={() => setResult(null)}
-              className="inline-flex items-center rounded-[6px] border border-[color:var(--color-border-standard)] px-4 py-2 text-[13px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)]"
+              className="inline-flex items-center rounded-[6px] border cm-secondary px-4 py-2 text-[13px] font-medium"
             >
               Run another analysis
             </button>

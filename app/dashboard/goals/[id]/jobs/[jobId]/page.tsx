@@ -310,7 +310,7 @@ export default function TargetJobDetailPage({ params }: PageProps) {
           action={
             <Link
               href={`/dashboard/goals/${goalId}`}
-              className="inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
+              className="inline-flex items-center rounded-[6px] cm-primary px-4 py-2 text-[13px] font-medium"
             >
               Back to career goal
             </Link>
@@ -332,7 +332,7 @@ export default function TargetJobDetailPage({ params }: PageProps) {
               <div className="flex items-center gap-2">
                 <Link
                   href={`/dashboard/goals/${goalId}/jobs/${jobId}/edit`}
-                  className="inline-flex items-center rounded-[6px] border border-[color:var(--color-border-standard)] px-3 py-1.5 text-[13px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)]"
+                  className="inline-flex items-center rounded-[6px] border cm-secondary px-3 py-1.5 text-[13px] font-medium"
                 >
                   Edit
                 </Link>
@@ -340,7 +340,7 @@ export default function TargetJobDetailPage({ params }: PageProps) {
                   type="button"
                   onClick={handleDelete}
                   disabled={deleting}
-                  className="text-[13px] text-[color:var(--color-text-muted)] hover:text-[color:var(--color-danger-text)] disabled:opacity-60 disabled:cursor-not-allowed underline underline-offset-2"
+                  className="text-[13px] text-danger-text disabled:cursor-not-allowed underline underline-offset-2"
                 >
                   {deleting ? "Deleting…" : "Delete"}
                 </button>
@@ -378,7 +378,7 @@ export default function TargetJobDetailPage({ params }: PageProps) {
                 "inline-flex items-center rounded-[6px] px-4 py-2 text-[13px] font-medium transition " +
                 (analyzing || !resumeChecked || !latestResume
                   ? "bg-[color:var(--color-surface-elevated)] text-[color:var(--color-text-muted)] cursor-not-allowed"
-                  : "bg-[color:var(--color-accent-ink)] text-white hover:opacity-90")
+                  : "cm-primary")
               }
               title={
                 !latestResume && resumeChecked
@@ -477,7 +477,7 @@ export default function TargetJobDetailPage({ params }: PageProps) {
                     <Link
                       key={a.id}
                       href={`/dashboard/${a.id}`}
-                      className="block px-4 py-3 hover:bg-[color:var(--color-surface-elevated)] transition-colors"
+                      className="block px-4 py-3 cm-card-link cm-list-row transition-colors"
                     >
                       <div className="flex items-center justify-between gap-4">
                         <div className="flex items-center gap-3 min-w-0">

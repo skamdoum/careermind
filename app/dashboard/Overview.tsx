@@ -142,26 +142,32 @@ function CoachingBody({
       : "";
 
   return (
-    <div className="text-[15px] leading-[1.6] whitespace-pre-line text-[color:var(--color-text-primary)]">
+    <div className="text-[15px] leading-[1.6] whitespace-pre-line text-[color:var(--color-body)]">
       {narrative?.coaching_insight || fallback}
     </div>
   );
 }
 
 function RecurringList({
+  tone,
   eyebrow,
   top,
   topLabel,
   rest,
 }: {
+  tone: "text-success-text" | "text-caution-text";
   eyebrow: string;
   top: RecurringItem | undefined;
   topLabel: string;
   rest: RecurringItem[] | undefined;
 }) {
+  const countClass = `cm-count text-[15px] ${tone} ${
+    tone === "text-success-text" ? "bg-success-bg" : "bg-caution-bg"
+  }`;
+
   return (
     <div className="space-y-2">
-      <div className="text-[11px] font-semibold uppercase tracking-[0.03em] text-[color:var(--color-text-muted)]">
+      <div className={`text-[11px] font-semibold uppercase tracking-[0.03em] ${tone}`}>
         {eyebrow}
       </div>
       {top ? (
@@ -175,7 +181,7 @@ function RecurringList({
                 {topLabel}
               </div>
             </div>
-            <span className="text-[13px] font-semibold text-[color:var(--color-text-primary)]">
+            <span className={countClass}>
               {top.count}
             </span>
           </li>
@@ -187,7 +193,7 @@ function RecurringList({
               <span className="text-[14px] text-[color:var(--color-text-secondary)] truncate">
                 {item.name}
               </span>
-              <span className="text-[13px] text-[color:var(--color-text-muted)]">
+              <span className={countClass}>
                 {item.count}
               </span>
             </li>
@@ -303,7 +309,7 @@ export default function Overview() {
           action={
             <Link
               href={nextRoleHref}
-              className="inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
+              className="inline-flex items-center rounded-[6px] cm-primary px-4 py-2 text-[13px] font-medium"
             >
               Analyze another role
             </Link>
@@ -362,7 +368,7 @@ export default function Overview() {
             ) : !narrativeResolved ? (
               <div className="min-h-[3rem]" />
             ) : (
-              <p className="text-[15px] leading-[1.7] text-[color:var(--color-text-primary)]">
+              <p className="text-[15px] leading-[1.7] text-[color:var(--color-body)]">
                 {narrative?.career_summary ||
                   `You are currently positioned as ${withArticle(
                     lookupArchetype(insights.top_signal.name)
@@ -374,9 +380,9 @@ export default function Overview() {
           </section>
         )}
 
-        <Card intent="info" padding="lg">
+        <Card intent="info" padding="lg" className="cm-guidance">
           <div className="space-y-2">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.06em] opacity-80">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.06em]">
               Coaching insight
             </div>
             <CoachingBody
@@ -389,11 +395,11 @@ export default function Overview() {
         </Card>
 
         {focusSentence && (
-          <Card intent="warm" padding="lg">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[color:var(--color-warm-accent)] mb-2">
+          <Card intent="focus" padding="lg">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-info-border mb-2">
               Recommended focus
             </div>
-            <p className="text-[16px] font-medium leading-[1.5] text-[color:var(--color-text-primary)]">
+            <p className="text-[16px] font-semibold leading-[1.5]">
               {focusSentence}
             </p>
           </Card>
@@ -404,12 +410,14 @@ export default function Overview() {
       <aside className="space-y-6">
         <SectionHeader title="Career pattern" meta={totalCopy} />
         <RecurringList
+          tone="text-caution-text"
           eyebrow="Recurring gaps"
           top={insights.top_gap}
           topLabel="Top recurring gap"
           rest={insights.top_gaps}
         />
         <RecurringList
+          tone="text-success-text"
           eyebrow="Recurring signals"
           top={insights.top_signal}
           topLabel="Strongest recurring signal"

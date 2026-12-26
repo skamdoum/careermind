@@ -150,3 +150,169 @@ body {
     BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
+
+/* Keep the marketing palette above intact. Dashboard and Analyze share this shell. */
+.cm-workspace {
+  --color-page: #EAF1FB;
+  --color-surface-elevated: #F1F5F9;
+  --color-text-primary: #172B4D;
+  --color-body: #334155;
+  --color-text-secondary: #475569;
+  --color-text-muted: var(--color-text-secondary);
+  --color-border: #CBD5E1;
+  --color-border-standard: #B8C9DF;
+  --color-border-subtle: #E2E8F0;
+  --color-metadata: #E2EBF7;
+  --color-control: #64748B;
+  --color-brand-blue: #2563EB;
+  --color-brand-blue-hover: #1D4ED8;
+  --color-accent-ink: var(--color-brand-blue);
+  --color-accent-ink-tint: #EFF6FF;
+  --color-success-bg: #ECFDF5;
+  --color-success-border: #A7F3D0;
+  --color-success-text: #047857;
+  --color-success-accent: #059669;
+  --color-caution-bg: #FFFBEB;
+  --color-caution-border: #FCD34D;
+  --color-caution-text: #92400E;
+  --color-caution-accent: #B45309;
+  --color-danger-text: #B91C1C;
+  --color-danger-accent: #DC2626;
+  --color-info-bg: var(--color-accent-ink-tint);
+  --color-info-border: #BFDBFE;
+  --color-info-text: var(--color-brand-blue-hover);
+  --color-priority-bg: var(--color-surface-elevated);
+  --color-priority-border: var(--color-border);
+  --color-priority-text: var(--color-text-secondary);
+  background: var(--color-page);
+  color: var(--color-body);
+}
+
+/* Keep controls, badges and checklist markers on the neutral border. */
+.cm-workspace :is(button, .inline-flex, .rounded-full) {
+  --color-border-standard: var(--color-border);
+}
+
+/* Tailwind's inline border token also powers section dividers and progress tracks.
+   Only full panel borders use the stronger workspace boundary. */
+.cm-workspace .border.border-border-standard {
+  border-color: var(--color-border-standard);
+}
+
+.cm-workspace :where(h1, h2, h3, h4, h5) {
+  color: var(--color-text-primary);
+}
+
+.cm-workspace a.underline,
+.cm-workspace button.underline:not(.text-danger-text),
+.cm-workspace summary {
+  color: var(--color-info-text);
+  text-underline-offset: 3px;
+}
+
+.cm-workspace :is(a, button).underline:hover,
+.cm-workspace summary:hover {
+  text-decoration: underline 2px;
+}
+
+.cm-workspace :is(input:not([type="checkbox"], [type="file"]), textarea, select) {
+  border-color: var(--color-control);
+}
+
+.cm-workspace ::placeholder {
+  color: var(--color-text-secondary);
+}
+
+.cm-workspace :focus-visible {
+  outline: 2px solid var(--color-brand-blue);
+  outline-offset: 2px;
+}
+
+.cm-workspace nav :focus-visible {
+  outline-color: #93C5FD;
+}
+
+.cm-workspace nav :is(a, button):focus-visible {
+  outline-offset: -2px;
+}
+
+.cm-workspace nav .bg-surface :focus-visible,
+.cm-workspace nav button.border:focus-visible {
+  outline-color: var(--color-brand-blue);
+}
+
+.cm-workspace .cm-risk h2 {
+  color: var(--color-caution-text);
+}
+
+.cm-workspace .overflow-hidden > a:focus-visible {
+  outline-offset: -2px;
+}
+
+.cm-primary {
+  background: var(--color-brand-blue);
+  color: white;
+  font-weight: 500;
+}
+
+.cm-primary:hover:not(:disabled) {
+  background: var(--color-brand-blue-hover);
+}
+
+.cm-secondary {
+  background: white;
+  border-color: var(--color-brand-blue);
+  color: var(--color-info-text);
+}
+
+.cm-secondary:hover:not(:disabled) {
+  background: var(--color-info-bg);
+}
+
+.cm-workspace button:disabled {
+  background: var(--color-metadata);
+  border-color: var(--color-border);
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+/* Keep guidance distinct from the lighter workspace without retinting status badges. */
+.cm-guidance {
+  --color-info-bg: #E1EDFF;
+  --color-info-border: #A8C9FA;
+  --color-info-text: #1E40AF;
+  border-left: 4px solid var(--color-brand-blue);
+}
+
+.cm-workspace h2 {
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.cm-workspace > div .uppercase {
+  font-size: 12px;
+}
+
+.cm-count {
+  display: inline-block;
+  min-width: 30px;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  text-align: center;
+  white-space: nowrap;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+  .cm-card-link:hover {
+    background-color: #F8FBFF;
+    border-color: #93B4E8;
+  }
+
+  /* History rows share a border, so draw the hover edge inside the row. */
+  .cm-card-link.cm-list-row:hover:not(:focus-visible) {
+    outline: 1px solid #93B4E8;
+    outline-offset: -1px;
+  }
+}

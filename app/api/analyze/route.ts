@@ -705,7 +705,8 @@ Include expected impact in the description.
 7. NEXT BEST ACTION
 - ONE action only.
 - Must be the highest-leverage step.
-- Must take <30 minutes to start.
+- Start with a direct action verb. Make it specific to the candidate's evidence and the target role.
+- Do not prescribe a time budget or estimate how long the action takes. Preserve relevant durations from the candidate's experience or role requirements.
 
 ================================================================
 FINAL CONSISTENCY CHECK

@@ -102,7 +102,7 @@ export default function ProfileSwitcher({ userEmail }: ProfileSwitcherProps) {
       <div className="flex items-center">
         <Link
           href="/dashboard/profiles/new"
-          className="text-[13px] text-[color:var(--color-text-secondary)] hover:text-[color:var(--color-text-primary)]"
+          className="text-[13px] text-[#DBEAFE] hover:text-white hover:underline"
           title="Run a parallel job search under a separate workspace"
         >
           + Add search
@@ -116,7 +116,7 @@ export default function ProfileSwitcher({ userEmail }: ProfileSwitcherProps) {
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="rounded-[6px] border border-[color:var(--color-border-standard)] bg-[color:var(--color-surface)] px-3 py-1.5 text-[13px] font-medium hover:bg-[color:var(--color-surface-elevated)] flex items-center gap-2 max-w-[220px] disabled:opacity-60"
+        className="rounded-[6px] border border-[color:var(--color-border-standard)] bg-[color:var(--color-surface)] px-3 py-1.5 text-[13px] font-medium hover:bg-[color:var(--color-surface-elevated)] flex items-center gap-2 max-w-[clamp(76px,25vw,220px)] disabled:opacity-60"
         disabled={switching}
       >
         <span className="text-[color:var(--color-text-primary)] truncate">
@@ -126,7 +126,7 @@ export default function ProfileSwitcher({ userEmail }: ProfileSwitcherProps) {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-80 rounded-[6px] border border-[color:var(--color-border-standard)] bg-[color:var(--color-surface)] shadow-md z-10">
+        <div className="absolute -right-14 sm:right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-[6px] border border-[color:var(--color-border-standard)] bg-surface shadow-md z-10">
           <div className="p-1.5 max-h-72 overflow-y-auto">
             {profiles.length === 0 && (
               <div className="text-[13px] text-[color:var(--color-text-muted)] px-3 py-2">

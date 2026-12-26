@@ -27,7 +27,7 @@ export default function AppShell({
   width?: Width;
 }) {
   return (
-    <main className="min-h-screen bg-[color:var(--color-page)] text-[color:var(--color-text-primary)]">
+    <main className="cm-workspace min-h-screen">
       <AppNavbar />
       <div className={`w-full mx-auto px-6 py-8 space-y-8 ${WIDTH_CLASSES[width]}`}>
         {children}

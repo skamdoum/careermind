@@ -62,7 +62,7 @@ test("historical analysis displays its exact linked filename/title, never newer 
   for (const excluded of ["Jordan_Latest_Upload", "Principal Consumer PM", "Generic legacy label", "Unverified legacy label", "AI company is not a job title", "Latest uploaded resume", "Pasted job description"]) assert.ok(!html.includes(excluded));
   assert.match(html, /Below Bar/); assert.match(html, /The original evaluation summary stays exactly as saved/); assert.equal(JSON.stringify(db), before);
   assert.deepEqual(reads.find(r => r.table === "resumes"), { table: "resumes", columns: "file_name", filters: { id: "resume-old", user_id: "owner", career_profile_id: "profile" } });
-  assert.deepEqual(reads.find(r => r.table === "job_descriptions"), { table: "job_descriptions", columns: "role_title", filters: { id: "job-old", user_id: "owner", career_profile_id: "profile" } });
+  assert.deepEqual(reads.find(r => r.table === "job_descriptions"), { table: "job_descriptions", columns: "role_title, company_name", filters: { id: "job-old", user_id: "owner", career_profile_id: "profile" } });
 });
 test("different analyses in the same profile retain separate source associations", async () => {
   reset(); db.analyses.push({ ...db.analyses[0], id: "analysis-new", resume_id: "resume-new", job_description_id: "job-new" });
@@ -117,4 +117,43 @@ test("original filenames and job titles render as escaped text with full hover l
   reset(); db.resumes[0].file_name = 'Original <Candidate> & portfolio.pdf'; db.job_descriptions[0].role_title = 'PM <script>alert(1)</script>';
   const html = await render(); assert.match(html, /Original &lt;Candidate&gt; &amp; portfolio\.pdf/); assert.ok(!html.includes("<script>"));
   assert.match(html, /title="Original &lt;Candidate&gt; &amp; portfolio\.pdf"/);
+});
+
+test("canonical roles at the same company remain distinct and long labels wrap", async () => {
+  reset();
+  const title = "Principal Product Manager " + "Platform".repeat(18);
+  Object.assign(db.job_descriptions[0], { role_title: title, company_name: " Microsoft " });
+  db.job_descriptions[1].company_name = "Microsoft";
+  db.analyses.push({ ...db.analyses[0], id: "analysis-new", job_description_id: "job-new" });
+  const html = await render();
+  assert.ok(html.includes(title + " — Microsoft"));
+  assert.ok(html.includes("[overflow-wrap:anywhere]"));
+  assert.ok((await render("analysis-new")).includes("Principal Consumer PM — Microsoft"));
+});
+for (const [title, company, label] of [
+  [null, "Microsoft", "Microsoft"], ["PM", null, "PM"], ["Microsoft", "microsoft", "Microsoft"],
+  ["PM — Microsoft", "Microsoft", "PM — Microsoft"], ["PM at Microsoft", "Microsoft", "PM at Microsoft"],
+]) test(`target job fallback for ${title} and ${company}`, async () => {
+  reset();
+  Object.assign(db.job_descriptions[0], { role_title: title, company_name: company });
+  assert.ok((await render()).includes(`title="${label}"`));
+});
+
+for (const [before, after] of [
+  ["In 20 minutes, identify one example of reducing setup time by 20 minutes.", "Identify one example of reducing setup time by 20 minutes."],
+  ["In 20 minutes, the team restored service.", "In 20 minutes, the team restored service."],
+  ["Spend 20 minutes identifying one truthful example of API ownership; use it to clarify scope.", "Identify one truthful example of API ownership; use it to clarify scope."],
+  ["Spend 20 minutes drafting a story about 3 years of leadership.", "Draft a story about 3 years of leadership."],
+  ["Show how you cut setup time by 20 minutes.", "Show how you cut setup time by 20 minutes."],
+  ["Document three years of experience.", "Document three years of experience."],
+  ["Spend 20 minutes with your mentor.", "Spend 20 minutes with your mentor."],
+]) test(`guidance preserves saved meaning for ${before}`, async () => {
+  reset();
+  db.analyses[0].raw_json.plan = { next_best_action: before };
+  for (const plans of [[], [{ analysis_id: "analysis-old", next_best_action: before }]]) {
+    db.plans = plans;
+    const snapshot = JSON.stringify(db);
+    assert.ok((await render()).includes(`>${after}<`));
+    assert.equal(JSON.stringify(db), snapshot);
+  }
 });

@@ -6,16 +6,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import OpenAI from "openai";
+import { textSource } from "../../lib/resumes/source";
 import { PilotGuard, diagnosticJSON } from "../eval/pilot-guard";
 import type { AgentTurnInput, AgentTurnOutput } from "../../lib/gap-investigation/agent";
 
 // No real network, keys, resume upload, model metadata calls, or database access.
 globalThis.fetch = async () => { throw Error("Offline regression forbids network"); };
 let payloads: unknown[] = [], calls = 0;
+let lastRequest: OpenAI.Responses.ResponseCreateParams;
 let responseOverrides: Record<string, unknown> = {};
 class OfflineOpenAI extends OpenAI {
   constructor() {
-    super({ apiKey: "synthetic", maxRetries: 0, fetch: async () => {
+    super({ apiKey: "synthetic", maxRetries: 0, fetch: async (_url, init) => {
+      lastRequest = JSON.parse(String(init?.body));
       calls++;
       assert.ok(payloads.length, "Unexpected extra API call");
       return Response.json({ id: `synthetic-${calls}`, object: "response", status: "completed",
@@ -270,7 +273,8 @@ for (const route of ["analysis", "compare", "recommendation", "insights", "strat
       [[withFinalText(valid)], "incomplete"],
     ] as const) {
       let dispatched = 0;
-      const sdk = new OpenAI({ apiKey: "offline", maxRetries: 0, fetch: async () => {
+      const sdk = new OpenAI({ apiKey: "offline", maxRetries: 0, fetch: async (_url, init) => {
+      lastRequest = JSON.parse(String(init?.body));
         dispatched++;
         return Response.json({ ...luna, status: expected === "incomplete" ? "incomplete" : "completed", output });
       } });
@@ -297,4 +301,109 @@ test("Phase 4 GI-01 stops at the unsupported intermediate upgrade, preserving th
   assert.equal(outcome.stop_reason, "harness_error");
   assert.match(outcome.harness_errors.join("\n"), /AI_PROVIDER_INCONSISTENT_CONCLUSION/);
   assert.deepEqual(outcome.trajectory.map((t: {role: string}) => t.role), ["assistant", "user"]);
+});
+
+const passage = "Drove analytics product improvements across funnel insights and experimentation reporting.";
+const ownership = "Owned roadmap decisions across teams.";
+function ownershipTurn(answer: string, original = passage): AgentTurnInput {
+  const kickoff = turn();
+  kickoff.candidate_evidence = [{
+    source_type: "resume", claim: "Drove improvements", resume_excerpt: passage,
+    evidence_level: "supporting", origin_user_turn_index: -1,
+    dimensions: { ownership: "partial", scope: "", complexity: "", outcome: "" },
+  }];
+  const row = { investigation_id: "GI-01", user_id: "synthetic", created_at: "" };
+  return {
+    ...followup,
+    context: { ...followup.context, resume: { id: null, file_name: null, source: textSource(original) } },
+    transcript: [
+      { ...row, id: "question", turn_index: 0, role: "assistant", content: kickoff.next_question, structured: kickoff },
+      { ...row, id: "answer", turn_index: 1, role: "user", content: answer, structured: null },
+    ],
+    prior_decision_state: kickoff.decision_state,
+  };
+}
+
+function ratings() {
+  const format = lastRequest.text?.format;
+  assert.equal(format?.type, "json_schema");
+  assert.equal(format.strict, true);
+  const properties = format.schema.properties as Record<string, any>;
+  return [
+    properties.decision_state.properties.current_conclusion.properties.resume_evidence.enum,
+    properties.conclusion.properties.resume_evidence.enum,
+  ];
+}
+
+for (const fit of ["meets", "partial"] as const) {
+  test(`GI-01 saved answer: unsupported résumé upgrade cannot be generated on an ask turn with ${fit} fit`, async () => {
+    const input = ownershipTurn("I owned the roadmap. My résumé omits that decision.");
+    const question = turn();
+    const axes = question.decision_state.current_conclusion;
+    axes.underlying_capability = "demonstrated";
+    axes.target_role_fit = fit;
+    axes.resume_evidence = "demonstrates";
+    question.candidate_evidence = (input.transcript[0].structured as AgentTurnOutput).candidate_evidence;
+    calls = 0;
+    payloads = [text(question)];
+    await assert.rejects(runAgentTurnFull(input, { unmeteredEvaluation: true }), { code: "AI_PROVIDER_INVALID_OUTPUT" });
+    assert.equal(calls, 1);
+    for (const allowed of ratings()) assert.deepEqual(allowed, ["partial", "does_not_demonstrate"]);
+    assert.equal(axes.resume_evidence, "demonstrates");
+
+    // An independent valid generation can advance the interview with the same saved answer.
+    axes.resume_evidence = "partial";
+    payloads = [text(question)];
+    const { output } = await runAgentTurnFull(input, { unmeteredEvaluation: true });
+    assert.deepEqual(output, question);
+    assert.equal(calls, 2);
+  });
+}
+
+test("GI-01 accepts a consistent stop, but a quoted interview claim cannot unlock a résumé upgrade", async () => {
+  const terminal: AgentTurnOutput = structuredClone(require("./fixtures/gi01-phase4-provenance.json").terminal);
+  terminal.decision_state.current_conclusion.resume_evidence = "partial";
+  terminal.conclusion.resume_evidence = "partial";
+  for (const quote of [ownership, passage]) {
+    const input = ownershipTurn(`My résumé says “${quote}”`);
+    payloads = [text(terminal)];
+    const { output } = await runAgentTurnFull(input, { unmeteredEvaluation: true });
+    assert.deepEqual(output, terminal);
+    for (const allowed of ratings()) assert.ok(!allowed.includes("demonstrates"));
+  }
+});
+
+test("an overlooked pasted passage still requires direct evidence and never changes the next request's schema", async () => {
+  const input = ownershipTurn(`My résumé says “${ownership}”`, passage + " " + ownership);
+  const question = turn();
+  question.decision_state.current_conclusion.resume_evidence = "demonstrates";
+  payloads = [text(question)];
+  await assert.rejects(runAgentTurnFull(input, { unmeteredEvaluation: true }), { code: "AI_PROVIDER_INCONSISTENT_CONCLUSION" });
+  const kickoff = input.transcript[0].structured as AgentTurnOutput;
+  question.candidate_evidence = [{ ...kickoff.candidate_evidence[0], claim: ownership, resume_excerpt: ownership, evidence_level: "direct" }];
+  payloads = [text(question)];
+  assert.deepEqual((await runAgentTurnFull(input, { unmeteredEvaluation: true })).output, question);
+  for (const allowed of ratings()) assert.ok(allowed.includes("demonstrates"));
+  payloads = [text(turn())];
+  await runAgentTurnFull(ownershipTurn("Interview only"), { unmeteredEvaluation: true });
+  for (const allowed of ratings()) assert.ok(!allowed.includes("demonstrates"));
+});
+
+test("uploaded résumé reassessment uses the pre-answer citation level, never a quote supplied by the interview", async () => {
+  const input = ownershipTurn(`“${ownership}”`);
+  input.context.resume = { id: "stored", file_name: "synthetic.pdf" };
+  input.openai_resume_file_id = "file-synthetic";
+  const kickoff = input.transcript[0].structured as AgentTurnOutput;
+  const direct = { ...kickoff.candidate_evidence[0], claim: ownership, resume_excerpt: ownership, evidence_level: "direct" as const };
+  const question = turn();
+  question.decision_state.current_conclusion.resume_evidence = "demonstrates";
+  question.candidate_evidence = [direct];
+  payloads = [text(question)];
+  await assert.rejects(runAgentTurnFull(input, { unmeteredEvaluation: true }), { code: "AI_PROVIDER_INVALID_OUTPUT" });
+  for (const allowed of ratings()) assert.ok(!allowed.includes("demonstrates"));
+
+  kickoff.candidate_evidence.push(direct);
+  payloads = [text(question)];
+  assert.deepEqual((await runAgentTurnFull(input, { unmeteredEvaluation: true })).output, question);
+  for (const allowed of ratings()) assert.ok(allowed.includes("demonstrates"));
 });

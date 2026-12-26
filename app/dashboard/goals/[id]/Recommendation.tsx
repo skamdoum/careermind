@@ -29,9 +29,9 @@ export function RecommendationPanel({ data, roles }: { data: Recommendation; rol
     return [role.name, ...details].filter(Boolean).join(" · ");
   }
   return (
-    <article className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-5 break-words">
+    <article className="space-y-4 cm-guidance rounded-[6px] border border-info-border bg-info-bg p-5 break-words">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">CareerMind recommendation</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-info-text">CareerMind recommendation</p>
         <h4 className="mt-1 text-xl font-semibold">{headline}</h4>
       </div>
       <p>{describe(data.summary)}</p>
@@ -41,7 +41,7 @@ export function RecommendationPanel({ data, roles }: { data: Recommendation; rol
           {data.factors.map((factor,i) => <li key={i}>
             {describe(factor.explanation)}
             <details className="text-xs text-slate-600">
-              <summary className="cursor-pointer py-1">Supporting evidence</summary>
+              <summary className="cursor-pointer font-semibold py-1 underline">Supporting evidence</summary>
               {factor.sources.map(({ jobId, ref },j) => <p key={j}>{source(jobId, ref)}</p>)}
             </details>
           </li>)}

@@ -1,11 +1,19 @@
 "use client";
 
 import Link from "next/link";
+import { verdictIntent } from "@/app/components/ui/VerdictHero";
 import { useEffect, useRef, useState } from "react";
 
 import { runComparison, usable, type Analysis } from "@/lib/compare/run";
 import type { Recommendation } from "@/lib/compare/recommendation";
 import { RecommendationPanel } from "./Recommendation";
+
+const verdictColor = {
+  success: "text-success-text",
+  caution: "text-caution-text",
+  danger: "text-danger-text",
+  default: "text-text-secondary",
+};
 
 type Job = { id: string; role_title: string | null; company_name: string | null };
 type Resume = { id: string; file_name: string; user_id: string; career_profile_id: string };
@@ -187,7 +195,7 @@ export default function RoleComparison({ goalId, jobs }: { goalId: string; jobs:
   }
 
   return (
-    <section className="my-5 space-y-3 rounded-xl border border-slate-200 p-4 text-sm">
+    <section className="my-5 space-y-3 rounded-[6px] border border-border-standard bg-surface p-4 text-sm">
       <h3 className="font-semibold">Compare 2–3 roles · Beta</h3>
       {resume === undefined ? <p>Checking résumé…</p> : !resume ?
         <p>Couldn’t load a résumé. <Link className="underline" href="/analyze">Check or upload one</Link> and return here.</p> :
@@ -215,7 +223,7 @@ export default function RoleComparison({ goalId, jobs }: { goalId: string; jobs:
             <p role="status">Checking saved analyses…</p>) :
             running ? <p role="status">{running}… Keep this page open.</p> :
             <button type="button" disabled={selected.length < 2} onClick={compare}
-              className="rounded-md bg-[color:var(--color-accent-ink)] px-4 py-2 font-medium text-white disabled:opacity-40">
+              className="rounded-md cm-primary px-4 py-2 font-medium disabled:opacity-40">
               Compare roles · {pending.length ? pending.length + (pending.length === 1 ? " new analysis" : " new analyses") : "Use saved analyses"}
             </button>}
           {error && <p role="alert">{error}</p>}
@@ -231,13 +239,13 @@ export default function RoleComparison({ goalId, jobs }: { goalId: string; jobs:
             {completed.map(job => {
               const { result, analysisId, savedAt } = done[job.id];
               return (
-                <article key={job.id} className="space-y-3 rounded-lg border border-slate-200 p-4">
+                <article key={job.id} className="space-y-3 rounded-[6px] break-words border border-border-standard bg-surface p-4">
                   <h4 className="font-semibold">{label(job)}</h4>
                   {savedAt && <p>Saved {new Date(savedAt).toLocaleDateString()}</p>}
-                  <p className="text-lg font-semibold">{result.core_verdict}</p>
+                  <p className={`text-lg font-semibold ${verdictColor[verdictIntent(result.core_verdict)]}`}>{result.core_verdict}</p>
                   <p>{result.positioning_summary}</p>
-                  <p><strong>Top gap</strong><br />{result.gaps?.[0]?.gap_title || "None flagged"}</p>
-                  <p><strong>Next step</strong><br />{result.plan?.next_best_action}</p>
+                  <p><strong className="text-text-primary">Top gap</strong><br />{result.gaps?.[0]?.gap_title || "None flagged"}</p>
+                  <p><strong className="text-text-primary">Next step</strong><br />{result.plan?.next_best_action}</p>
                   <Link className="inline-block underline" href={"/dashboard/" + analysisId}
                     onNavigate={() => {
                       try {

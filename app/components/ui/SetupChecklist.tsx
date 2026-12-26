@@ -245,7 +245,7 @@ export default function SetupChecklist({
               {step.cta && step.actionable && (
                 <Link
                   href={step.cta.href}
-                  className="shrink-0 inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-3 py-1.5 text-[13px] font-medium text-white hover:opacity-90"
+                  className="shrink-0 inline-flex items-center rounded-[6px] cm-primary px-3 py-1.5 text-[13px] font-medium"
                 >
                   {step.cta.label}
                 </Link>

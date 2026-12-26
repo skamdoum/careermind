@@ -29,6 +29,8 @@ const load = (Module as any)._load;
 const { RESUME_SOURCE_KEY, textSource } = require("../../lib/resumes/source.server.ts");
 const { POST } = require("../../app/api/gap-investigations/route.ts");
 const { GET } = require("../../app/api/gap-investigations/[id]/route.ts");
+const { PATCH: approveEvidence } = require("../../app/api/gap-investigations/[id]/evidence/route.ts");
+const { PATCH: reviewEvidence } = require("../../app/api/gap-investigations/[id]/evidence/[eid]/route.ts");
 const { default: DetailPage } = require("../../app/dashboard/gap-investigations/[id]/page.tsx");
 const { default: AnalysisPage } = require("../../app/dashboard/[id]/page.tsx");
 // Hook stub lets us invoke the actual click callback twice before a rerender.
@@ -72,6 +74,7 @@ function reset() {
     const filters: Array<(row: any) => boolean> = [], sorts: any[] = [];
     let range = [0, Infinity], inserted: any[] | null = null;
     let columns = ""; const values: Record<string, unknown> = {};
+    let patch: Record<string, unknown> | undefined;
     const run = () => {
       if (table === "gap_investigation_turns" && columns === "id,investigation_id") answerReads.push({ columns, userId: values.user_id, role: values.role, ids: values.investigation_id as unknown[], offset: range[0] });
       if (failure === table) return { data: null, error: { message: "fixture read failure" } };
@@ -79,6 +82,7 @@ function reset() {
       const data = (db[table] ?? []).filter(row => filters.every(f => f(row))).sort((a, b) => {
         for (const [key, ascending] of sorts) { const n = a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0; if (n) return ascending ? n : -n; } return 0;
       }).slice(range[0], range[1] + 1);
+      if (patch) for (const row of data) Object.assign(row, patch);
       return { data: structuredClone(data), error: null };
     };
     const q: any = {
@@ -95,7 +99,10 @@ function reset() {
       maybeSingle: async () => { const r = run(); return { ...r, data: r.data?.[0] ?? null }; },
       single: async () => { const r = run(); return { ...r, data: r.data?.at(-1) ?? null }; },
       then: (yes: any, no: any) => Promise.resolve(run()).then(yes, no),
-      // No delete/update methods: unintended cleanup or profile writes fail.
+      update: (values: Record<string, unknown>) => {
+        assert.equal(table, "gap_investigation_evidence");
+        writes++; patch = values; return q;
+      },
     }; return q;
   } };
 }
@@ -126,7 +133,7 @@ test("reload returns the same saved turns, conclusion and edited/confirmed evide
   reset(); db.gap_investigation_evidence.push({ ...db.gap_investigation_evidence[0], id: "confirmed", user_status: "confirmed", user_edit: null });
   const before = JSON.stringify(db), first = await (await get()).json(), second = await (await get()).json();
   assert.deepEqual(first, second); assert.deepEqual(first.data.turns, db.gap_investigation_turns);
-  assert.deepEqual(first.data.evidence, db.gap_investigation_evidence); assert.equal(first.data.investigation.conclusion_summary, "Saved conclusion");
+  assert.deepEqual(first.data.evidence, [...db.gap_investigation_evidence].sort((a,b) => a.id.localeCompare(b.id))); assert.equal(first.data.investigation.conclusion_summary, "Saved conclusion");
   assert.equal(calls, 0); assert.equal(writes, 0); assert.equal(JSON.stringify(db), before);
 });
 for (const field of ["user_id", "career_profile_id"]) test(`saved detail and GET reject foreign ${field}`, async () => {
@@ -289,7 +296,7 @@ test("a missing persisted answer is not silently presented as a fresh investigat
 test("a saved answer without the next question preserves history but disables further submission", async () => {
   savedConversation(); db.gap_investigation_turns = db.gap_investigation_turns.filter(t => t.turn_index !== 4);
   const html = renderToStaticMarkup(await DetailPage({ params: Promise.resolve({ id: "saved" }) }));
-  assert.match(html, /Second saved answer/); assert.match(html, /next question is unavailable/); assert.match(html, /Reload investigation/);
+  assert.match(html, /Second saved answer/); assert.match(html, /Your answer is saved/); assert.match(html, /Reload investigation/);
   assert.ok(!html.includes("Type your answer")); assert.equal(calls, 0); assert.equal(writes, 0);
 });
 test("new investigation is labeled distinctly from restored multi-answer history", async () => {
@@ -305,19 +312,59 @@ test("detail page keys client state by exact investigation ID", async () => {
   const next = await DetailPage({ params: Promise.resolve({ id: "other" }) }); assert.equal(next.props.children.at(-1).key, "other");
   const html = renderToStaticMarkup(next); assert.match(html, /Other saved question/); assert.ok(!html.includes("First saved answer"));
 });
+function findButton(node: any): any {
+  if (!node) return null;
+  if (Array.isArray(node)) return node.map(findButton).find(Boolean);
+  if (node.type === "button" && node.props.onClick) return node;
+  return findButton(node.props?.children);
+}
+
+for (const confirmed of [true, false]) test(`failed submission reloads only on confirmed persistence (saved=${confirmed})`, async () => {
+  reset();
+  db.gap_investigations[0].status = "active";
+  const bundle = (await (await get()).json()).data;
+  hookValues = [];
+  const render = () => {
+    hookIndex = 0;
+    effects = [];
+    return HookClient({ initialBundle: bundle });
+  };
+  render();
+  hookValues[1] = "Synthetic answer";
+  const original = globalThis.fetch;
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let posts = 0, reloads = 0;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { reload: () => reloads++ } } });
+  globalThis.fetch = async () => {
+    posts++;
+    return Response.json({ success: false, error: "Assessment unavailable", data: confirmed ? { answer_saved: true } : {} }, { status: 502 });
+  };
+  try {
+    await findButton(render()).props.onClick();
+    const html = renderToStaticMarkup(render());
+    assert.equal(posts, 1);
+    assert.equal(reloads, confirmed ? 1 : 0);
+    if (confirmed) {
+      assert.match(html, /Your answer is saved/);
+      assert.doesNotMatch(html, /No answers saved|Current question|textarea|Send|Retry investigation/);
+    } else {
+      assert.match(html, /Synthetic answer/);
+      assert.doesNotMatch(html, /Your answer is saved/);
+    }
+  } finally {
+    globalThis.fetch = original;
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
 test("restoration does not scroll away from history; explicit successful submission still scrolls", async () => {
   savedConversation(); const bundle = (await (await get()).json()).data;
   hookValues = []; hookIndex = 0; effects = []; let scrolled = 0;
-  HookClient({ initialBundle: bundle }); hookValues[4].current = { scrollIntoView: () => { scrolled++; } };
+  HookClient({ initialBundle: bundle }); hookValues[5].current = { scrollIntoView: () => { scrolled++; } };
   effects.forEach(effect => effect()); assert.equal(scrolled, 0);
   hookValues[1] = "A new explicit answer"; hookIndex = 0; effects = [];
   const tree = HookClient({ initialBundle: bundle });
-  function findButton(node: any): any {
-    if (!node) return null;
-    if (Array.isArray(node)) return node.map(findButton).find(Boolean);
-    if (node.type === "button" && node.props.onClick) return node;
-    return findButton(node.props?.children);
-  }
   const original = globalThis.fetch; let requestCount = 0;
   globalThis.fetch = (async (_url: string, options: RequestInit) => {
     requestCount++; assert.equal(JSON.parse(options.body as string).content, "A new explicit answer");
@@ -442,10 +489,107 @@ test("reload only offers a recovery action for a known failed response", async (
   const html = await render();
   assert.match(html, /Retry investigation/);
   assert.doesNotMatch(html, /private receipt|Type your answer/);
+  operation.steps["response:0"].status = "completed";
+  db.ai_usage_operations = [{ ...operation, result: { body: { data: { code: "AI_PROVIDER_INCONSISTENT_CONCLUSION" } } } }];
+  const rejected = await render();
+  assert.match(rejected, /Your answer is saved/);
+  assert.match(rejected, /one additional AI unit/);
+  assert.match(rejected, /Retry investigation/);
+  assert.doesNotMatch(rejected, /No answers saved|Current question|Type your answer|private receipt|AI_PROVIDER/);
+  db.ai_usage_operations = [operation];
   operation.state = "uncertain";
   assert.doesNotMatch(await render(), /Retry investigation|Resume investigation/);
   operation.state = "running";
   operation.lease_until = "2099-01-01";
   assert.match(await render(), /still in progress/);
   assert.equal(calls + writes, 0);
+});
+
+test("review groups by source without merging distinct claims or exposing excluded evidence to plan checks", async () => {
+  reset();
+  const row = { ...db.gap_investigation_evidence[0], source_type: "resume", user_status: "pending", user_edit: null };
+  db.gap_investigation_evidence = [
+    { ...row, id: "a", claim: "Owned roadmap", resume_excerpt: "Owned the roadmap" },
+    { ...row, id: "b", claim: "Set direction", resume_excerpt: " Owned  the roadmap " },
+    { ...row, id: "c", claim: "First decision", source_type: "user", origin_turn_id: "one" },
+    { ...row, id: "d", claim: "Second decision", source_type: "user", origin_turn_id: "one" },
+    { ...row, id: "e", claim: "Separate answer", source_type: "user", origin_turn_id: "two" },
+    { ...row, id: "f", claim: "Uncertain interpretation", source_type: "inference", origin_turn_id: "one" },
+    { ...row, id: "g", claim: "Rejected claim", user_status: "rejected", resume_excerpt: "Owned the roadmap" },
+  ];
+  const html = renderToStaticMarkup(await DetailPage({ params: Promise.resolve({ id: "saved" }) }));
+  assert.match(html, /2 claims from this passage/);
+  assert.match(html, /2 claims from this answer/);
+  assert.match(html, /View sources and edit statements/);
+  assert.doesNotMatch(html, /[0-9]+ pending/);
+  const preview = html.split("View sources and edit statements")[0];
+  assert.match(preview, /Uncertain interpretation/);
+  assert.doesNotMatch(preview, /Owned roadmap|Set direction|First decision/);
+  assert.match(preview, /Second decision/);
+  assert.match(preview, /Approve selected \(0\)/);
+  assert.match(html, /Rejected evidence · 1/);
+  assert.match(html, /Restore to pending/);
+  assert.match(html, /<button disabled=""[^>]*>Check existing actions/);
+  assert.match(html, /href="#evidence-review"/);
+  for (const item of db.gap_investigation_evidence) assert.ok(html.includes(item.claim));
+  assert.ok(html.indexOf("Separate answer") < html.indexOf("First decision"));
+  assert.equal(calls + writes, 0);
+});
+
+test("reject and restore preserve edited text without silently validating it", async () => {
+  reset();
+  const row = db.gap_investigation_evidence[0];
+  const patch = (user_status: string, user_edit?: string) => reviewEvidence(
+    new Request("http://localhost/api/test", { method: "PATCH", body: JSON.stringify({ user_status, user_edit }) }),
+    { params: Promise.resolve({ id: "saved", eid: row.id }) }
+  );
+  const render = async () => renderToStaticMarkup(await DetailPage({ params: Promise.resolve({ id: "saved" }) }));
+  row.source_type = "user";
+  assert.match(await render(), /1 claim included/);
+  for (const state of ["rejected", "pending"]) {
+    assert.equal((await patch(state, "Untrusted replacement")).status, 200);
+    assert.equal(row.user_status, state);
+    assert.equal(row.user_edit, "Corrected evidence");
+    const html = await render();
+    assert.match(html, /Corrected evidence/);
+    assert.match(html, /<button disabled=""[^>]*>Check existing actions/);
+    assert.match(html, state === "pending" ? /Confirm edit/ : /Restore to pending/);
+  }
+  assert.equal((await patch("edited", "Corrected evidence")).status, 200);
+  assert.match(await render(), /1 claim included/);
+  assert.equal(row.claim, "Old claim");
+  assert.equal(calls, 0);
+});
+
+test("batch approval checks visible choices, omits hidden wording and reports stale saves without AI", async () => {
+  reset();
+  const { reviewSnapshot } = await import("../../lib/gap-investigation/evidence-review");
+  const id = "10000000-0000-4000-8000-000000000000";
+  const [older, newer, interpretation] = ["1", "2", "3"].map(n => id.slice(0,-1) + n);
+  const row = { investigation_id:id, user_id:"owner", user_status:"pending", source_type:"resume",
+    resume_excerpt:"Launched integrations", updated_at:"2026-12-24T12:30:00.000000+00:00" };
+  const rows = db.gap_investigation_evidence = [
+    { ...row, id:older, claim:"Earlier wording" },
+    { ...row, id:newer, claim:"Latest wording" },
+    { ...row, id:interpretation, source_type:"inference", claim:"Possible interpretation" },
+  ];
+  const body = reviewSnapshot(db.gap_investigation_evidence, new Set([older, newer]));
+  assert.deepEqual(body.map(item => item.approve), [false,true,false]);
+  assert.equal(body[1].wording, rows[1].claim);
+  assert.ok(!JSON.stringify(body).includes("Earlier wording"));
+  const send = (items: unknown) => approveEvidence(new Request("http://localhost/api/test",
+    {method:"PATCH", body:JSON.stringify(items)}), {params:Promise.resolve({id})});
+  let saves = 0;
+  client.rpc = async (name: string, input: unknown) => {
+    assert.equal(name, "review_investigation_evidence");
+    assert.deepEqual(input,{p_investigation:id,p_review:body});
+    saves++;
+    return {error:{code:"P0001"}};
+  };
+  assert.equal((await send([{...body[0],approve:true,wording:"Earlier wording"},...body.slice(1)])).status,409);
+  assert.equal((await send([])).status,400);
+  assert.equal(saves,0);
+  assert.equal((await send(body)).status,409);
+  assert.equal(saves,1);
+  assert.equal(calls,0);
 });

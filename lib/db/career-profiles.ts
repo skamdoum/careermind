@@ -1,3 +1,4 @@
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 
 export type CareerProfile = {
@@ -27,9 +28,8 @@ async function requireUser() {
     error,
   } = await supabase.auth.getUser();
 
-  if (error || !user) {
-    throw new Error(error?.message || "Unauthorized");
-  }
+  if (error && !isAuthSessionMissingError(error)) throw error;
+  if (error || !user) throw new Error("Unauthorized");
 
   return { supabase, user };
 }

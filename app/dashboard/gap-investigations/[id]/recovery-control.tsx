@@ -33,7 +33,8 @@ export default function RecoveryControl({ id, target, state, saved }: Props) {
   }
 
   return <div className="space-y-2" aria-live="polite">
-    {saved && <p>Your last response is saved, but the next question is unavailable.</p>}
+    {saved && <p>Your answer is saved. You don’t need to enter it again.</p>}
+    {state === "retry" && saved && <p>We couldn’t finish the assessment. Retrying uses your saved answer and may use one additional AI unit.</p>}
     {target === "kickoff" && <p>This investigation has not finished initializing.</p>}
     {state === "waiting" && <p>The assessment is still in progress. Reload in a moment.</p>}
     {(state === "uncertain" || state === "support") && <p>We couldn’t safely continue. If reloading doesn’t help, contact support.</p>}

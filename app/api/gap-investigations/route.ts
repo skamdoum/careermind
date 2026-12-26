@@ -196,7 +196,6 @@ export async function POST(req: Request) {
       },
     };
 
-    assertAgentInputSize({context:contextSnapshot,transcript:[],evidence:[],turn_count:0,openai_resume_file_id:null,is_kickoff:true,prior_dimension_coverage:null,prior_decision_state:null});
     // Upload the resume file to OpenAI ONCE at kickoff. Reused on every
     // subsequent turn via the file_id cached on the investigation row.
     let openaiResumeFileId: string | null = null;
@@ -208,6 +207,14 @@ export async function POST(req: Request) {
         mimeType: resume.mime_type || "application/octet-stream",
       });
     }
+
+    // The size check builds the real agent input. A verified stored source
+    // requires its checkpointed file ID, while pasted text requires no file.
+    assertAgentInputSize({
+      context: contextSnapshot, transcript: [], evidence: [], turn_count: 0,
+      openai_resume_file_id: openaiResumeFileId, is_kickoff: true,
+      prior_dimension_coverage: null, prior_decision_state: null,
+    });
 
     // Create the investigation row with the frozen context snapshot.
     const created = await persistAIRecords<{id:string}>("investigation",{

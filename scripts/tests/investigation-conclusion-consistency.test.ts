@@ -137,6 +137,19 @@ test("kickoff cannot claim demonstrates using only interview or supporting items
   assert.throws(() => assertResumeEvidence(captured.followup, null, []), inconsistent);
 });
 
+test("a scope mismatch cannot contradict the working resume assessment at stop", () => {
+  const { terminal, kickoff } = structuredClone(captured);
+  kickoff.current_conclusion.resume_evidence = "demonstrates";
+  const axes = { underlying_capability: "demonstrated", resume_evidence: "demonstrates", target_role_fit: "partial" } as const;
+  terminal.decision_state.current_conclusion = axes;
+  terminal.conclusion = { ...archived.controls["03"].conclusion, ...axes, resume_evidence: "does_not_demonstrate" };
+  assert.throws(() => assertResumeEvidence(terminal, kickoff, []), inconsistent);
+  assert.equal(terminal.conclusion.resume_evidence, "does_not_demonstrate");
+  terminal.conclusion.resume_evidence = "demonstrates";
+  assertResumeEvidence(terminal, kickoff, []);
+  assertConclusionConsistency(terminal);
+});
+
 for (const [id, distinction, classification, capability, resume] of [
   ["02", "no product ownership", "capability_gap", "not_demonstrated", "does_not_demonstrate"],
   ["06", "Senior versus Principal", "scope_mismatch", "demonstrated", "demonstrates"],

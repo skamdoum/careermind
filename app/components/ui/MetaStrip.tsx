@@ -3,6 +3,7 @@ import * as React from "react";
 type MetaItem = {
   label: string;
   value: React.ReactNode;
+  wrap?: boolean;
 };
 
 type MetaStripProps = {
@@ -31,7 +32,7 @@ export default function MetaStrip({ items, className = "" }: MetaStripProps) {
           <span className="text-[11px] font-semibold uppercase tracking-[0.03em] text-[color:var(--color-text-muted)]">
             {item.label}
           </span>
-          <span className="text-[color:var(--color-text-primary)] truncate">
+          <span className={`text-[color:var(--color-text-primary)] ${item.wrap ? "min-w-0 [overflow-wrap:anywhere]" : "truncate"}`}>
             {item.value}
           </span>
         </div>

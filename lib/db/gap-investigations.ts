@@ -223,7 +223,7 @@ export async function loadInvestigationBundle(
       .select("*")
       .eq("investigation_id", investigationId)
       .eq("user_id", userId)
-      .order("created_at", { ascending: true }),
+      .order("created_at", { ascending: true }).order("id", { ascending: true }),
   ]);
 
   if (investigation.turn_count > turns.filter(turn => turn.role === "user").length) {

@@ -8,7 +8,7 @@ async function main() {
   if (!process.argv.includes("--live")) throw new Error("Real provider calls require --live. This runner never connects to Supabase.");
   if (!process.env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY is required; do not place credentials in fixtures or reports.");
   const rows: Array<Record<string, unknown>> = [];
-  let providerCases = 0, providerCorrect = 0, pipelineCorrect = 0, providerBlocked = false;
+  let providerCases = 0, pipelineCorrect = 0, providerBlocked = false;
   for (const scenario of goldenCases) {
     if (providerBlocked) { rows.push({ id: scenario.id, expected: scenario.expected, status: "not_run_provider_unavailable" }); continue; }
     const callsProvider = scenario.input.evidence.length > 0;
@@ -16,9 +16,6 @@ async function main() {
     let raw: unknown;
     try {
       raw = await generatePlanAssessment(scenario.input,{unmeteredEvaluation:true});
-      const prediction = (raw as {outcome?: string})?.outcome;
-      const expected = scenario.expected === "insufficient_grounding" ? "INSUFFICIENT_EVIDENCE" : scenario.expected;
-      providerCorrect += Number(prediction === expected);
       const result = validateRecommendation(scenario.input, raw);
       const correct = result.outcome === scenario.expected;
       pipelineCorrect += Number(correct);
@@ -41,7 +38,7 @@ async function main() {
     model: RECOMMENDATION_MODEL, timestamp: new Date().toISOString(), total_cases: goldenCases.length,
     status: providerBlocked ? "incomplete_provider_unavailable" : "complete",
     pipeline_correct: pipelineCorrect, provider_cases_attempted: providerCases,
-    model_classification_accuracy: providerBlocked ? null : { correct: providerCorrect, total: providerCases },
+    outcome_source: "server_derived_coverage",
     semantic_grounding_and_duplicate_audit: "Requires manual review of successful results; schema/reference validation is not semantic proof.",
     rows,
   };
@@ -49,7 +46,7 @@ async function main() {
   mkdirSync(reportDir, { recursive: true });
   writeFileSync(`${reportDir}/raw.json`, JSON.stringify(report, null, 2));
   console.log(`Report: ${reportDir}/raw.json`);
-  console.log(JSON.stringify({ status: report.status, pipeline_correct: pipelineCorrect, total: goldenCases.length, model_classification_accuracy: report.model_classification_accuracy }));
+  console.log(JSON.stringify({ status: report.status, pipeline_correct: pipelineCorrect, total: goldenCases.length, outcome_source: report.outcome_source }));
   if (providerBlocked || pipelineCorrect !== goldenCases.length) process.exitCode = 1;
 }
 main().catch(error => { console.error(error instanceof Error ? error.message : "Evaluation failed"); process.exitCode = 1; });

@@ -276,6 +276,8 @@ Every turn you MUST populate decision_state:
 
 STOPPING RULES (in this order):
 
+When an answer introduces ownership, consider whether a concrete decision, its scope or its outcome could materially change an axis or the residual gap. If so and the question gate permits, ask about the single most consequential unknown. Do not ask for detail that would only enrich the story.
+
 1. If would_next_question_change_conclusion is FALSE, action MUST be "stop_and_conclude". No exceptions. Populate the full conclusion from current_conclusion + the actual residual_gap. The server enforces this gate: if you emit "ask_question" with would_next_question_change_conclusion = false, the server will coerce the turn to stop_and_conclude.
 2. If would_next_question_change_conclusion is TRUE, action MAY be "ask_question" — but only if you can also name the specific material_uncertainty it targets and the specific dimension (target_role_fit, ownership, scope, complexity, outcome, or other) it probes.
 3. The soft server cap is ${INVESTIGATION_TURN_SAFETY_CAP} exchanges. A healthy investigation usually converges in 3–6 exchanges, often sooner. Converging faster is better, not worse.
@@ -324,7 +326,9 @@ stop_assessment is a reasoning scratchpad. The authoritative stopping rule is th
 CONCLUSION
 ================================================================
 
-When action = "stop_and_conclude", populate conclusion with:
+When action = "stop_and_conclude", finalize decision_state.current_conclusion once. Copy underlying_capability, resume_evidence and target_role_fit from it verbatim into conclusion. Before emitting JSON, verify all three pairs are identical. Use the same underlying capability and original resume evidence in both places. Put any remaining target-specific ownership or scale shortfall in target_role_fit and residual_gap without re-scoring the resume against a narrower standard.
+
+Populate the stop conclusion with:
 - underlying_capability — see "WHAT YOU ARE DETERMINING" above
 - resume_evidence — see above (judge the RESUME alone, not resume + user)
 - target_role_fit — see above (judge against the specific target role/level and the gap-relevant sub-scope)

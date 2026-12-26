@@ -120,12 +120,11 @@ const mock = (i: number) => {
   if (i < 4) return { company_name: i === 2 ? "Cedar Metrics" : "Pine Systems", core_verdict: "Borderline", reasoning: "Synthetic", score: 6-i };
   if (i < 7) return {
     grounding: [{ evidence_id: "e1", quote: plans[i-4].input.evidence[0].claim }],
-    assessed_dimensions: { underlying_capability: i === 5 ? "not_demonstrated" : "demonstrated",
-      resume_evidence: ["partial","does_not_demonstrate","unknown"][i-4], target_role_fit: i === 5 ? "does_not_meet" : "meets" },
-    matches: i === 4 ? [{ task_id: "t1", coverage_reason: "Documents decisions and impact." }] : [],
-    remaining_need: i === 5 ? "Acquire ownership" : null,
-    proposed_task: i === 5 ? { title: "Own a decision", description: "Seek roadmap ownership.", task_type: "strategy" } : null,
-    rationale: "Synthetic assessment", outcome: ["FULL_MATCH","NO_MATCH","INSUFFICIENT_EVIDENCE"][i-4],
+    work_status: i === 6 ? "insufficient_evidence" : "actionable",
+    task_review: i === 6 ? [] : [{ task_id: "t1", coverage: i === 4 ? "direct" : "unrelated",
+      coverage_reason: i === 4 ? "Documents decisions and impact." : "Does not develop ownership." }],
+    uncovered_work: i === 5 ? { need: "Acquire ownership", task: { title: "Own a decision", description: "Seek roadmap ownership.", task_type: "strategy" } } : null,
+    rationale: "Synthetic assessment",
   };
   return i === 7 ? { career_summary: "Leadership", coaching_insight: "Explain scope.", recommended_focus: "Scope" }
     : { target_positioning: "Leadership", strategic_direction: "Clarify scope.", where_to_focus: ["A","B","C"],
@@ -237,14 +236,13 @@ async function run(ledger: EvaluationRequestJournal, paid: boolean) {
     const output = await generatePlanAssessment(scenario.input, { unmeteredEvaluation: true });
     if (paid) save(scenario.id, output);
     if (index === 2) {
-      assert.equal(output.assessed_dimensions.resume_evidence, "unknown");
-      assert.equal(output.outcome, "INSUFFICIENT_EVIDENCE");
+      assert.equal(output.work_status, "insufficient_evidence");
       assert.throws(() => validateRecommendation(scenario.input, output),
         e => e instanceof AssessmentError && (e as Error & {code:string}).code === "insufficient_grounding");
     } else {
       assert.equal(validateRecommendation(scenario.input, output).outcome, scenario.expected);
-      assert.notEqual(output.assessed_dimensions.resume_evidence, "demonstrates");
-      if (index === 1) assert.notEqual(output.assessed_dimensions.underlying_capability, "demonstrated");
+      assert.equal(output.work_status, "actionable");
+      assert.ok(!("assessed_dimensions" in output));
     }
   }
   rows.analyses = [1,2].map(id => ({ ...owner, id, raw_json: { signals: [{ signal_name: "Leadership", score: 4 }], gaps: [{ gap_title: "Scope" }] } }));

@@ -9,13 +9,14 @@ Supabase's session client. It reads the existing active-profile pointer and veri
 ownership without the mutating profile-creation fallback. It requires a concluded
 owned investigation and its exact, live, owned seed analysis in that profile.
 Only owned plans attached to that analysis and their owned tasks are candidates.
-No same-goal/job substitution, admin client, RPC, database writes, table changes,
-migrations, or task creation/confirmation paths are used.
+The reader never substitutes a different job or writes application data. The
+existing usage guard handles reservations, private receipts and settlement.
 
 Confirmed evidence uses `claim`; edited evidence uses nonblank `user_edit` only.
 Pending/rejected records, old transcript text, old summaries and old candidate
-assessments from analysis JSON are excluded. After any edit, old conclusion axes
-and residual text are removed from evaluator input. Only target requirement text,
+assessments from analysis JSON are excluded. Historical prose is withheld. Edits clear
+capability and fit context. Confirmed direct résumé statements can support the
+original résumé reference unless a résumé statement was edited. Only target requirement text,
 not the old analysis's evidence or assessment, is read from `role_requirements`.
 Incomplete requirements, target context or grounding produce explicit errors.
 Confirmation is the application's user-validation contract, not independent proof
@@ -26,15 +27,17 @@ no automatic SDK retries and a 2,400 output-token cap. Input over 60,000 charact
 is rejected rather than truncated. Existing task statuses are withheld from the
 model: a done task cannot act as evidence that a career gap is resolved. Actual
 IDs, plan relationships, titles/statuses, availability and SHA-256 fingerprint are
-server-controlled. Empty task sets cannot select match outcomes in the provider
-schema. A second read rejects source changes during evaluation with HTTP 409.
+server-controlled. Empty plans cannot produce positive matches in validation. A second read rejects source changes during evaluation with HTTP 409.
 
-The four public outcomes are FULL_MATCH, PARTIAL_MATCH, NO_MATCH and
-NO_ACTION_NEEDED. Insufficient evidence is an error, never a fifth successful
-outcome or a no-action conclusion. Zod validation, allowed references, verbatim
-citation checks, field consistency and an exact normalized duplicate check reject
-invalid output. Semantic equivalence and factual entailment still require model
-quality; valid IDs/quotes are not mathematical proof of a supported rationale.
+FV-005F leaves candidate ratings with the investigation. Luna identifies whether
+the work is actionable, resolved or insufficiently grounded. A successful review
+accounts for every task once across all plans. Direct and supporting tasks are
+public matches. Unrelated tasks stay internal. For actionable work, the server
+derives FULL_MATCH from coverage with no uncovered work, PARTIAL_MATCH from
+coverage plus a distinct proposal, and NO_MATCH from a proposal alone. A resolved
+finding requires no matches, no proposal and no conflicting saved dimension.
+Insufficient evidence returns 422. Invalid reviews fail closed. Exact quote,
+task ID and duplicate checks cannot prove semantic accuracy.
 
 The concluded-investigation UI exposes **Check existing actions**. It does not
 call on page load, save recommendations, or offer Accept/Decline. It reports
@@ -49,18 +52,26 @@ npm run test:plan-recommendations
 npm run test:action-plans
 ```
 
-49 recommendation contract/reader/handler/rendering tests and 14 Increment 1 tests
-passed. Network/session/provider boundaries are mocked; production logic runs
-unchanged. These tests are NOT model-accuracy evidence. Tests cover all outcomes,
-foreign user/profile/seed/task access, absent profiles without writes, missing and
-empty plans, edited/unconfirmed evidence, status isolation, stale sources, bounded
-input, pagination, unsupported references, false quotations, contradictions,
-provider failures, and read-only/no-automatic-generation UI rendering.
+The tests mock network, session and provider boundaries. The disposable PostgreSQL
+suite (`npm run test:ai-usage`) checks metering and duplicate prevention.
 
-TypeScript, scoped ESLint, the local production build and diff checks passed.
-A transient duplicate generated `.next/types` declaration appeared during an
-intermediate concurrent check; a completed build regenerated it and the separate
-TypeScript check was rerun afterward. No source/config change was needed.
+## Single FV-005F revalidation (separate approval required)
+
+1. Use the local server-side assessment with the existing hosted usage guard.
+   Recheck the concluded Microsoft API investigation, active profile, seven
+   approved claims (including the edited parameter decision), four unchanged
+   tasks and six requirements. Stop on drift or missing direct résumé support.
+2. Verify generation is enabled, budget and quota are available, no unresolved
+   operation exists and the server-derived `fv-005f-v1` identity is unused.
+3. Run one metered check with GPT-6 Luna, effort none, 2,400 output tokens and
+   zero retries. Stop on any failure. Do not use the multi-case benchmark below.
+4. Verify exact quotations and task coverage. Check that the explanation preserves
+   broad ownership, the API documentation omission and uncertainty about Principal
+   scope. Require a distinct deliverable for any proposal. Review semantic overlap
+   manually. Do not force a particular match count.
+5. Verify one settled receipt, one quota unit, no pending call or reservation,
+   and unchanged evidence, investigation and tasks. Keep private inputs and
+   receipts out of reports.
 
 ## Semantic golden evaluation — separate from mocked tests
 
@@ -78,10 +89,10 @@ node --env-file=.env.local --import tsx scripts/eval/plan-recommendations/run.ts
 ```
 
 Reports are synthetic-only and saved under ignored `scripts/eval/reports/`.
-The runner records raw model classification separately from validated API results.
+The runner records the raw coverage review and the server-derived outcome.
 It stops on provider availability failures rather than silently substituting mocks.
 
-### Recorded 2026-10-28 results
+### Recorded 2026-10-28 results (historical classification contract)
 
 - Final raw model classification: **14/15 = 93.3%**, including abstention.
 - Expected end-to-end results: **14/16 = 87.5%**, including both grounding-error cases.

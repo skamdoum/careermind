@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { existingActiveProfile } from "@/lib/gap-investigation/saved";
 import { UserEvidenceStatus } from "@/lib/db/gap-investigations";
 
 const ALLOWED_STATUS: UserEvidenceStatus[] = [
@@ -11,7 +11,7 @@ const ALLOWED_STATUS: UserEvidenceStatus[] = [
 ];
 
 // PATCH /api/gap-investigations/[id]/evidence/[eid]
-// Body: { user_status: "confirmed" | "edited" | "rejected", user_edit?: string }
+// Body: { user_status: "pending" | "confirmed" | "edited" | "rejected", user_edit?: string }
 // Updates the user's decision on a single candidate evidence claim.
 // Only user_status "confirmed" or "edited" makes the claim count as
 // validated evidence — see validatedEvidence() in lib/db/gap-investigations.ts.
@@ -64,10 +64,13 @@ export async function PATCH(
 
     // Verify the parent investigation belongs to the user before touching
     // the evidence row. RLS is the second line of defense.
+    const profile = await existingActiveProfile(supabase, user.id);
+    if (!profile) return NextResponse.json({ success: false }, { status: 404 });
     const { data: investigation, error: invErr } = await supabase
       .from("gap_investigations")
       .select("id")
       .eq("id", id)
+      .eq("career_profile_id", profile)
       .eq("user_id", user.id)
       .maybeSingle();
 
@@ -90,19 +93,21 @@ export async function PATCH(
     };
     if (status === "edited") {
       updates.user_edit = userEdit;
-    } else {
-      // Clear user_edit when transitioning back to a non-edited status.
+    } else if (status === "confirmed") {
+      // Reject and restore retain the saved correction as an excluded draft.
+      // Only explicit confirmation of the original should clear it.
       updates.user_edit = null;
     }
 
-    const { data: updated, error: upErr } = await supabaseAdmin
+    const update = supabase
       .from("gap_investigation_evidence")
       .update(updates)
       .eq("id", eid)
       .eq("investigation_id", id)
-      .eq("user_id", user.id)
-      .select()
-      .single();
+      .eq("user_id", user.id);
+    if (body.updated_at) update.eq("updated_at", body.updated_at);
+    const { data: updated, error: upErr } = await update.select().maybeSingle();
+    if (!upErr && !updated) return NextResponse.json({ success: false }, { status: 409 });
 
     if (upErr || !updated) {
       return NextResponse.json(

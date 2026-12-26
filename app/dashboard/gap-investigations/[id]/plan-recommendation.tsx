@@ -7,13 +7,17 @@ import type { PlanRecommendation } from "@/lib/gap-investigation/plan-recommenda
 const LABELS = { FULL_MATCH: "Already addressed by your plan", PARTIAL_MATCH: "Partially addressed by your plan", NO_MATCH: "Additional action recommended", NO_ACTION_NEEDED: "No additional action needed" };
 const STATUSES = { not_started: "New", in_progress: "In progress", done: "Done" };
 
-export default function PlanRecommendationSection({ investigationId }: { investigationId: string }) {
+export default function PlanRecommendationSection({ investigationId, includedCount, savingEvidence }: {
+  investigationId: string;
+  includedCount: number;
+  savingEvidence: boolean;
+}) {
   const [result, setResult] = useState<PlanRecommendation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   async function checkPlan() {
-    if (pending.current) return;
+    if (pending.current || savingEvidence || !includedCount) return;
     pending.current = true;
     setBusy(true); setError(null); setResult(null);
     try {
@@ -26,11 +30,15 @@ export default function PlanRecommendationSection({ investigationId }: { investi
   }
   return <Card padding="lg"><div className="space-y-3">
     <h2 className="text-[15px] font-semibold">Action Plan follow-up</h2>
-    <p className="text-[13px] text-[color:var(--color-text-secondary)]">Compare this finding with tasks saved for the originating analysis. Confirm or edit supporting evidence first.</p>
-    <button onClick={checkPlan} disabled={busy} className="rounded-[6px] bg-[color:var(--color-accent-ink)] text-white px-3 py-2 text-[13px] disabled:opacity-50">{busy ? "Checking…" : "Check existing actions"}</button>
+    <p className="text-[13px] text-[color:var(--color-text-secondary)]">Compare this finding with your saved tasks. Include evidence of what you did, what your résumé shows and how your experience fits the role.</p>
+    <p className="text-[13px]">
+      {includedCount ? `${includedCount} ${includedCount === 1 ? "claim" : "claims"} included. Unchecked and unapproved statements are excluded.`
+        : "Review and approve evidence before checking your plan."}{" "}
+      <a href="#evidence-review" className="underline">Review evidence</a></p>
+    <button onClick={checkPlan} disabled={busy || savingEvidence || !includedCount} className="rounded-[6px] bg-[color:var(--color-accent-ink)] text-white px-3 py-2 text-[13px] disabled:opacity-50">{busy ? "Checking…" : "Check existing actions"}</button>
     {error && <p role="alert" className="text-[13px] text-[color:var(--color-danger-text)]">{error}</p>}
     {result && <RecommendationResult result={result} />}
-    <p className="text-[12px] text-[color:var(--color-text-muted)]">Your Action Plan has not been modified. This check only returns recommendations.</p>
+    <p className="text-[12px] text-[color:var(--color-text-muted)]">Your Action Plan has not been modified. This AI check suggests changes and may use one AI unit.</p>
   </div></Card>;
 }
 

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatGuidance } from "@/lib/action-plans/format-guidance";
 import { redirect } from "next/navigation";
 import { existingActiveProfile, readSavedInvestigations, readSavedAnswerCounts, investigationsForGap } from "@/lib/gap-investigation/saved";
 import SessionIdentity from "../gap-investigations/session-identity";
@@ -18,6 +19,19 @@ export const dynamic = "force-dynamic";
 type PageProps = {
   params: Promise<{ id: string }>;
 };
+
+function targetJobLabel(job: { role_title?: string | null; company_name?: string | null } | null) {
+  const title = job?.role_title?.trim();
+  const company = job?.company_name?.trim();
+  if (!title) return company || "Target job title unavailable for this analysis";
+  if (!company) return title;
+  const normalized = title.toLowerCase();
+  const name = company.toLowerCase();
+  if (normalized === name || [" — ", " – ", " - ", " at ", " · "].some(separator =>
+    normalized.endsWith(separator + name) || normalized.startsWith(name + separator)
+  )) return title;
+  return `${title} — ${company}`;
+}
 
 export default async function AnalysisDetailPage({ params }: PageProps) {
   const { id } = await params;
@@ -63,16 +77,15 @@ export default async function AnalysisDetailPage({ params }: PageProps) {
         .eq("user_id", user.id).eq("career_profile_id", analysis.career_profile_id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     analysis.job_description_id
-      ? supabase.from("job_descriptions").select("role_title").eq("id", analysis.job_description_id)
+      ? supabase.from("job_descriptions").select("role_title, company_name").eq("id", analysis.job_description_id)
         .eq("user_id", user.id).eq("career_profile_id", analysis.career_profile_id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
   ]);
   const fileName = resumeMetadata.data?.file_name;
-  const roleTitle = jobMetadata.data?.role_title;
   const resumeLabel = resumeMetadata.error ? "Resume metadata temporarily unavailable"
     : typeof fileName === "string" && fileName.trim() ? fileName : "Resume filename unavailable for this analysis";
   const jobLabel = jobMetadata.error ? "Target job metadata temporarily unavailable"
-    : typeof roleTitle === "string" && roleTitle.trim() ? roleTitle : "Target job title unavailable for this analysis";
+    : targetJobLabel(jobMetadata.data);
 
   const { data: plan } = await supabase
     .from("plans")
@@ -134,7 +147,7 @@ export default async function AnalysisDetailPage({ params }: PageProps) {
 
   const verdict = data?.core_verdict;
   const positioningSummary = analysis.summary || data?.positioning_summary;
-  const nextBestAction = plan?.next_best_action || data?.plan?.next_best_action;
+  const nextBestAction = formatGuidance(plan?.next_best_action || data?.plan?.next_best_action);
 
   const shortId =
     typeof analysis.id === "string" ? analysis.id.slice(0, 8) : analysis.id;
@@ -205,6 +218,7 @@ export default async function AnalysisDetailPage({ params }: PageProps) {
           },
           {
             label: "Target job",
+            wrap: true,
             value: <span title={jobLabel}>{jobLabel}</span>,
           },
         ]}

@@ -64,6 +64,29 @@ const update = (id: string, status: string) => PATCH(request(status), { params: 
 const data = async () => { const r = await GET(); assert.equal(r.status, 200); return (await r.json()).data; };
 const html = (value: unknown, props = {}) => renderToStaticMarkup(React.createElement(ActionPlanView, { data: value, onStatusChange: () => {}, ...props }));
 
+test("CoreAI guidance drops only the introductory time estimate", async () => {
+  reset();
+  const detail = "one resume-supported example of customer or developer-facing AI/cloud work and rewrite it to clarify your personal role, audience, adoption barrier, and outcome.";
+  db.plans[0].next_best_action = "In 20 minutes, identify " + detail;
+  const markup = html(await data());
+  assert.ok(markup.includes(">Identify " + detail + "<"));
+  assert.ok(!markup.includes("In 20 minutes, identify"));
+});
+
+test("historical summaries use direct actions without mutating saved plans or task text", async () => {
+  reset();
+  db.plans[0].next_best_action = "Spend 20 minutes identifying one truthful example of shared platform or data-foundation work and documenting scope, decisions, teams, adoption, and outcomes.";
+  db.plans[1].next_best_action = "Spend 20 minutes identifying one truthful example of developer-facing platform or API ownership; use it to clarify whether your experience directly addresses the role’s core scope.";
+  db.plan_tasks[0].description = "Spend 20 minutes drafting a story about reducing setup time by 20 minutes.";
+  const plans = await data(), original = structuredClone(plans);
+  const markup = html(plans);
+  assert.ok(markup.includes("Identify one truthful example of shared platform or data-foundation work and document scope, decisions, teams, adoption, and outcomes."));
+  assert.ok(markup.includes("Identify one truthful example of developer-facing platform or API ownership; use it to clarify whether your experience directly addresses the role’s core scope."));
+  assert.ok(!markup.includes("Spend 20 minutes identifying"));
+  assert.ok(markup.includes(db.plan_tasks[0].description));
+  assert.deepEqual(plans, original);
+});
+
 test("GET rejects unauthenticated users before reading tables", async () => {
   reset(); client.auth.getUser = async () => ({ data: { user: null }, error: null });
   assert.equal((await GET()).status, 401); assert.deepEqual(queries, []);

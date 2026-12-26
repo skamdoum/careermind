@@ -486,6 +486,128 @@ test('investigation answer and assistant persistence are idempotent and keep ind
 const IA = '55555555-5555-4555-8555-555555555555', GI = '66666666-6666-4666-8666-666666666666', GP = '77777777-7777-4777-8777-777777777777';
 function routeFixtures() { resetProvider(); fixtureRows.analyses = [{ id: IA, user_id: A, career_profile_id: P, resume_id: R, raw_json: { signals: [{ signal_name: 'Leadership', score: 4 }], gaps: [{ gap_title: 'Scope' }], role_requirements: [{ requirement: 'Scope' }] } }]; fixtureRows.gaps = [{ id: GP, analysis_id: IA, user_id: A, gap_code: 'strategy', gap_title: 'Scope' }]; fixtureRows.gap_investigations = [{ id: GI, user_id: A, career_profile_id: P, seed_analysis_id: IA, seed_gap_id: GP, status: 'active', turn_count: 0, context_snapshot: { target: { role: 'PM', level: 'Senior' }, gap: { gap_title: 'Scope' } } }]; fixtureRows.gap_investigation_turns = [{ id: '88888888-8888-4888-8888-888888888888', investigation_id: GI, user_id: A, role: 'assistant', content: 'Synthetic question', turn_index: 0 }]; fixtureRows.gap_investigation_evidence = [{ id: '99999999-9999-4999-8999-999999999999', investigation_id: GI, user_id: A, user_status: 'confirmed', source_type: 'user', claim: 'Synthetic validated candidate experience.' }]; }
 const postBody = (body: unknown) => new Request('http://localhost/api/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+test("FV-005B completed contradictory assessment fails terminally and preserves quota and receipt", async () => {
+    reset(); routeFixtures();
+    fixtureRows.gap_investigations[0].status = "concluded";
+    fixtureRows.plans = [{ id: "plan", analysis_id: IA, user_id: A }];
+    fixtureRows.plan_tasks = [{ id: "task", plan_id: "plan", user_id: A, title: "Document ownership", status: "not_started" }];
+    const evidence = fixtureRows.gap_investigation_evidence[0];
+    providerOutput = {
+        grounding: [{ evidence_id: evidence.id, quote: evidence.claim }],
+        work_status: "resolved", task_review: [{ task_id: "task", coverage: "direct", coverage_reason: "Documents ownership" }],
+        uncovered_work: null, rationale: "Already planned",
+    };
+    const before = JSON.stringify(fixtureRows);
+    const response = await recommend(postBody({}), { params: Promise.resolve({ id: GI }) });
+    const body = await response.json();
+    assert.equal(response.status, 502);
+    assert.equal(body.error, "invalid_assessment");
+    assert.doesNotMatch(body.message, /try again|retry/i);
+    assert.equal(body.data, undefined);
+    assert.equal(JSON.stringify(fixtureRows), before);
+    assert.equal(providerCalls, 1);
+    assert.equal(sql(`select count(*) from public.ai_usage_operations where state='failed' and calls=1 and remaining=0
+      and not call_pending and steps->'response:0'->>'status'='completed' and result=${quote({status:502,body})}`), "1");
+    assert.equal(sql("select sum(used)=1 and sum(spent)>0 and sum(reserved)=0 from public.ai_usage_buckets"), "t");
+    assert.ok(claim(A, "strategy").operation);
+});
+
+test("FV-005 versions only the assessment identity and deduplicates identical checks", async () => {
+    reset(); routeFixtures();
+    fixtureRows.gap_investigations[0].status = "concluded";
+    const { readSeedPlan } = require("../../lib/action-plans/read-seed-plan");
+    const input = await readSeedPlan(fixtureClient, A, GI);
+    const old = await withAIUsage({ userId: A, route: "recommendation", input },
+        async () => Response.json({ success: false, error: "legacy" }, { status: 502 }));
+    assert.equal(old.status, 502);
+    const evidence = input.evidence[0];
+    providerOutput = {
+        grounding: [{ evidence_id: evidence.id, quote: evidence.claim }],
+        work_status: "resolved", task_review: [], uncovered_work: null, rationale: "Synthetic assessment",
+    };
+    const check = () => recommend(postBody({ assessmentVersion: randomUUID() }), { params: Promise.resolve({ id: GI }) });
+    const first = await check();
+    assert.equal(first.status, 200);
+    const result = await first.json();
+    assert.equal(result.data.source_hash, h(JSON.stringify(input)));
+    assert.deepEqual(await (await check()).json(), result);
+    assert.equal(providerCalls, 1);
+    assert.equal(sql("select count(distinct fingerprint)=2 and sum(calls)=1 and sum(remaining)=0 from public.ai_usage_operations"), "t");
+    assert.equal(sql("select sum(used) from public.ai_usage_buckets"), "1");
+});
+
+test("FV-005B recommendation timeout remains uncertain and reserved", async () => {
+    reset(); routeFixtures();
+    fixtureRows.gap_investigations[0].status = "concluded";
+    providerFailure = true;
+    const response = await recommend(postBody({}), { params: Promise.resolve({ id: GI }) });
+    assert.equal(response.status, 503);
+    assert.equal(providerCalls, 1);
+    assert.equal(sql("select state='uncertain' and call_pending and remaining=ceiling and remaining>0 from public.ai_usage_operations"), "t");
+    assert.equal(claim(A, "analysis").code, "AI_OUTCOME_UNCERTAIN");
+});
+
+test("FV-005B disposable rehearsal fences the old owner and only closes the reviewed settled failure", () => {
+    reset();
+    const key = randomUUID();
+    const op = claim(A, "recommendation", key).operation;
+    step(op, "begin", "response:0");
+    step(op, "response", "response:0", {
+        id: "resp-synthetic", model: "gpt-6-luna", status: "completed",
+        usage: { input_tokens: 2393, output_tokens: 418 },
+        output_text: JSON.stringify({ outcome: "FULL_MATCH", remaining_need: "Already planned" }),
+    });
+    end(op, 502, true);
+    assert.equal(claim(A, "analysis").code, "AI_RECOVERY_REQUIRED");
+    sql("update public.ai_usage_settings set enabled=false");
+    const snapshot = () => sql("select to_jsonb(o) from public.ai_usage_operations o");
+    const buckets = () => sql("select jsonb_agg(b order by day,subject,category) from public.ai_usage_buckets b");
+    const reviewed = JSON.parse(snapshot()), balances = buckets();
+    assert.equal(reviewed.state, "retryable");
+    assert.equal(sql("select spent from public.ai_usage_buckets where category='budget'"), "509");
+    const failure = { status: 502, body: { success: false, error: "invalid_assessment",
+        message: "We couldn't reliably assess your Action Plan. Your saved evidence and tasks are unchanged." } };
+    // Synthetic fixture only. Bind the entire reviewed row, including receipt, owner,
+    // day, fingerprint, aliases and timestamps. Never print a private receipt.
+    const repair = `begin;
+      select pg_advisory_xact_lock(8913,1);
+      do $repair$
+      begin
+        perform 1 from public.ai_usage_operations where id='${op.id}' for update;
+        perform 1 from public.ai_usage_buckets where day='${reviewed.day}' for update;
+        if (select enabled from public.ai_usage_settings where id=true for update) is distinct from false
+          or (select jsonb_agg(b order by day,subject,category) from public.ai_usage_buckets b) is distinct from ${quote(JSON.parse(balances))}
+          then raise exception 'Preflight changed'; end if;
+        update public.ai_usage_operations o set state='failed', owner=gen_random_uuid(),
+          lease_until=clock_timestamp(), updated_at=clock_timestamp(), result=${quote(failure)}
+          where id='${op.id}' and user_id='${A}' and route='recommendation' and state='retryable'
+            and to_jsonb(o)=${quote(reviewed)} and lease_until<=clock_timestamp() and result is null
+            and calls=1 and units=1 and not call_pending and remaining=0
+            and steps->'response:0'->>'status'='completed' and steps->'response:0'->>'id'='resp-synthetic';
+        if not found then raise exception 'Operation changed'; end if;
+        if exists (select 1 from (select day,sum(remaining) as balance from public.ai_usage_operations group by day) o
+          full join (select day,reserved from public.ai_usage_buckets where subject='app' and category='budget') b using(day)
+          where coalesce(balance,0)<>coalesce(reserved,0)) then raise exception 'Reservation mismatch'; end if;
+      end $repair$;
+      commit;`;
+    sql("update public.ai_usage_operations set call_pending=true");
+    sql(repair, false);
+    sql("update public.ai_usage_operations set call_pending=false");
+    assert.deepEqual(JSON.parse(snapshot()), reviewed);
+    sql(repair);
+    const closed = JSON.parse(snapshot());
+    assert.notEqual(closed.owner, op.owner);
+    assert.deepEqual(closed, { ...reviewed, state: "failed", result: failure, owner: closed.owner,
+        lease_until: closed.lease_until, updated_at: closed.updated_at });
+    sql(repair, false);
+    step(op, "save", "late", {}, false);
+    assert.deepEqual(claim(A, "recommendation", key).replay, failure);
+    assert.equal(claim(A, "analysis").code, "AI_DISABLED");
+    assert.equal(buckets(), balances);
+    sql("update public.ai_usage_settings set enabled=true");
+    assert.ok(claim(A, "analysis").operation);
+});
+
 for (const route of ['analysis', 'kickoff', 'turn', 'recommendation', 'insights', 'strategy'])
   for (const mode of ['quota', 'disabled'])
     test(`${route} production route rejects ${mode} with zero Storage/uploads/provider calls`, async () => {
@@ -524,6 +646,10 @@ test('real Analyze transaction preserves the successful response and never regen
     const request = () => postBody({ resume_id: R, jobDescription: 'Synthetic JD' });
     const first = await analyze(request());
     assert.equal(first.status, 200, JSON.stringify(await first.clone().json()));
+    const guidance = JSON.stringify(providerInputs[0].input).split('7. NEXT BEST ACTION')[1]?.split('FINAL CONSISTENCY CHECK')[0];
+    assert.match(guidance, /Start with a direct action verb/);
+    assert.match(guidance, /Do not prescribe a time budget/);
+    assert.doesNotMatch(guidance, /\d+ minutes/);
     const result = await first.json();
     assert.deepEqual(result.data.result, providerOutput);
     assert.equal(sql(`select raw_json->'${RESUME_SOURCE_KEY}'->>'kind' from public.analyses where id='${result.data.analysisId}'`),'stored');
@@ -684,6 +810,57 @@ test('missing kickoff source rejects before real SQL quota claim or provider wor
     assert.equal(providerCalls+uploads+downloads,0);
 });
 
+for (const issue of ['signed out', 'foreign gap', 'changed bytes']) test(`kickoff rejects ${issue} before quota or upload`, async () => {
+    reset(); routeFixtures(); fixtureRows.gap_investigations = [];
+    fixtureRows.analyses[0].raw_json[RESUME_SOURCE_KEY] = { version: 1, kind: 'stored', resume_id: R, sha256: h('Different bytes') };
+    if (issue === 'signed out') fixtureUser = null;
+    if (issue === 'foreign gap') fixtureRows.gaps[0].user_id = B;
+    const response = await kickoff(postBody({ gap_id: GP }));
+    assert.equal(response.status, issue === 'signed out' ? 401 : issue === 'foreign gap' ? 404 : 409);
+    assert.equal(providerCalls + uploads, 0);
+    assert.equal(sql('select count(*) from public.ai_usage_operations'), '0');
+});
+
+test('legacy kickoff failure explains the replay window without dispatch or a second reservation', async () => {
+    reset(); routeFixtures();
+    const options = { userId: A, route: 'kickoff', input: { gapId: GP } };
+    const failed = await withAIUsage(options, async () => { throw Object.assign(new Error('private'), { status: 409 }); });
+    assert.equal(failed.status, 409);
+    const replay = await withAIUsage(options, async () => assert.fail('unexpected dispatch'));
+    assert.equal(replay.status, 409);
+    assert.match((await replay.json()).error, /24 hours/);
+    assert.equal(sql('select count(*) from public.ai_usage_operations'), '1');
+    assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), '0');
+});
+
+test('stored resume kickoff verifies bytes, attaches once and reuses the file on follow-up', async () => {
+    reset(); routeFixtures(); localRecords = true;
+    const aid = randomUUID(), gid = randomUUID();
+    const raw = { signals: [], [RESUME_SOURCE_KEY]: { version: 1, kind: "stored", resume_id: R, sha256: h(storageContents) } };
+    sql(`insert into public.analyses(id,user_id,career_profile_id,resume_id,analysis_type,status,raw_json)
+         values('${aid}','${A}','${P}','${R}','initial_onboarding','completed',${quote(raw)});
+         insert into public.gaps(id,analysis_id,user_id,gap_title,gap_description,priority)
+         values('${gid}','${aid}','${A}','Shared platform ownership at Principal scope','Synthetic',1);`);
+    providerOutput = { ...investigationOutput, next_question: 'Which platform decision did you own?', candidate_evidence: [] };
+    const start = () => kickoff(postBody({ gap_id: gid }));
+    const first = await start(), result = await first.json();
+    assert.equal(first.status, 200, JSON.stringify(result));
+    const id = result.data.investigation_id;
+    assert.deepEqual(await (await start()).json(), result);
+    assert.equal(providerCalls, 1);
+    const next = await turn(postBody({ content: 'Synthetic answer' }), { params: Promise.resolve({ id }) });
+    assert.equal(next.status, 200);
+    assert.equal(providerCalls, 2);
+    assert.deepEqual(uploadedContents, [storageContents]);
+    for (const input of providerInputs) {
+        assert.deepEqual(input.input[1].content.filter((part: { type: string }) => part.type === 'input_file'),
+            [{ type: 'input_file', file_id: 'file-fixture' }]);
+    }
+    assert.equal(sql(`select count(*) from public.gap_investigation_turns where investigation_id='${id}'`), '3');
+    assert.equal(sql("select used from public.ai_usage_buckets where category='gap'"), '2');
+    assert.equal(sql("select reserved from public.ai_usage_buckets where category='budget'"), '0');
+});
+
 test('real text kickoff and follow-up freeze original source, sanitize responses, and replay without extra quota',async()=>{
     reset();routeFixtures();localRecords=true;
     const aid=randomUUID(),gid=randomUUID(),originalText='PRIVATE ORIGINAL SYNTHETIC RESUME';
@@ -822,6 +999,7 @@ test('inconsistent kickoff conclusion is settled once and never saves an assista
     assert.equal(response.status, 502, JSON.stringify(await response.clone().json()));
     const body = await response.json();
     assert.equal(body.data.code, 'AI_PROVIDER_INCONSISTENT_CONCLUSION');
+    assert.equal(body.data.answer_saved, undefined);
     assert.equal(sql(`select status from public.gap_investigations where seed_gap_id='${gid}'`), 'active');
     assert.equal(sql(`select count(*) from public.gap_investigation_turns where investigation_id=(select id from public.gap_investigations where seed_gap_id='${gid}')`), '0');
     assert.deepEqual(JSON.parse(sql("select steps #>> '{response:0,output_text}' from public.ai_usage_operations where route='kickoff'")), original);
@@ -866,6 +1044,9 @@ for (const mode of ['direct', 'decision gate', 'turn safety cap'] as const) {
         assert.equal(response.status, 502, JSON.stringify(await response.clone().json()));
         const body = await response.json();
         assert.equal(body.data.code, 'AI_PROVIDER_INCONSISTENT_CONCLUSION');
+        assert.equal(body.data.answer_saved, true);
+        assert.match(providerInputs[0].input[0].content[0].text, /verify all three pairs are identical/);
+        assert.equal(sql(`select count(*) from public.gap_investigation_turns where investigation_id='${iid}' and role='user'`), String(previousAnswers + 1));
         assert.equal(sql(`select count(*) from public.gap_investigation_turns where investigation_id='${iid}' and role='assistant'`), String(previousAnswers + 1));
         assert.equal(sql(`select status from public.gap_investigations where id='${iid}'`), 'active');
         assert.deepEqual(JSON.parse(sql("select steps #>> '{response:0,output_text}' from public.ai_usage_operations where route='turn'")), original);
@@ -920,7 +1101,8 @@ test("saved answer recovers once across reload, overlapping submissions and stal
     incomplete = true;
     const failed = await send();
     assert.equal(failed.status, 502);
-    const message = (await failed.json()).error;
+    const { error: message, data } = await failed.json();
+    assert.equal(data.answer_saved, true);
     assert.match(message, /answer is saved/);
     assert.doesNotMatch(message, /AI_PROVIDER|PRIVATE/);
     const target = last();
@@ -1084,4 +1266,43 @@ test('operational rollback pauses AI and preserves uncertain holds, receipts and
     assert.equal(sql('select count(*) from public.ai_usage_operations'), '2');
     assert.equal(sql("select count(*) from public.ai_usage_operations where steps ? 'response:0'"), '1');
     sql('set role authenticated;select * from public.ai_usage_operations', false);
+});
+
+test("consolidated approval is atomic, scoped, versioned and never bills or changes hidden rows", () => {
+    sql(readFileSync("supabase/migrations/20261224000001_review_investigation_evidence.sql", "utf8"));
+    const id = randomUUID(), a = randomUUID(), b = randomUUID(), hidden = randomUUID(), rejected = randomUUID();
+    const before = sql("select count(*) from public.ai_usage_operations");
+    sql(`update public.profiles set active_career_profile_id='${P}' where id='${A}';
+      insert into public.gap_investigations(id,user_id,career_profile_id,status) values ('${id}','${A}','${P}','concluded');
+      insert into public.gap_investigation_evidence(id,investigation_id,user_id,source_type,claim,user_status,user_edit) values
+      ('${a}','${id}','${A}','resume','Original','pending',null),
+      ('${b}','${id}','${A}','user','Earlier','pending','Correction'),
+      ('${hidden}','${id}','${A}','resume','Another version','pending',null),
+      ('${rejected}','${id}','${A}','user','Rejected','rejected',null);`);
+    const snapshot = () => JSON.parse(sql(`select jsonb_agg(jsonb_build_object('id',id,'updated_at',updated_at,'user_status',user_status,
+       'wording',coalesce(user_edit,claim),'approve',id in ('${a}','${b}')) order by id)
+       from public.gap_investigation_evidence where investigation_id='${id}'`));
+    const review = snapshot();
+    const run = (items: unknown, ok = false, user = A) => sql(`set role authenticated; set request.jwt.claim.sub='${user}';
+      select count(*) from public.review_investigation_evidence('${id}',${quote(items)});`,ok);
+    run(review,false,B);
+    run([...review,review[0]]);
+    run(review.slice(1));
+    run(review.map((r: {id:string}) => r.id === b ? {...r,wording:"different"} : r));
+    run(review.map((r: {id:string}) => r.id === rejected ? {...r,approve:true} : r));
+    sql(`update public.profiles set active_career_profile_id=null where id='${A}'`);
+    run(review);
+    sql(`update public.profiles set active_career_profile_id='${P}' where id='${A}'`);
+    assert.deepEqual(snapshot(),review);
+    sql(`update public.gap_investigation_evidence set updated_at=clock_timestamp() where id='${hidden}'`);
+    run(review);
+    const fresh = snapshot();
+    assert.equal(run(fresh,true),"2");
+    run(fresh);
+    const saved = snapshot();
+    assert.equal(saved.find((r:{id:string}) => r.id === b).wording,"Correction");
+    for (const [key,status] of [[a,"confirmed"],[b,"edited"],[hidden,"pending"],[rejected,"rejected"]])
+        assert.equal(saved.find((r:{id:string}) => r.id === key).user_status,status);
+    assert.equal(sql("select count(*) from public.ai_usage_operations"),before);
+    assert.equal(sql("select has_function_privilege('anon','public.review_investigation_evidence(uuid,jsonb)','execute')"),"f");
 });

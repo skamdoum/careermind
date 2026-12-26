@@ -15,9 +15,7 @@ delete process.env.OPENAI_JUDGE_MODEL;
 let request: any;
 const output = { score: 4, necessary: true, grounded: true, rationale: "Synthetic fixture" };
 const assessment = {
-  grounding: [], matches: [], remaining_need: null, proposed_task: null, rationale: "Insufficient confirmed evidence.",
-  assessed_dimensions: { underlying_capability: "unknown", resume_evidence: "unknown", target_role_fit: "unknown" },
-  outcome: "INSUFFICIENT_EVIDENCE",
+  grounding: [], work_status: "insufficient_evidence", task_review: [], uncovered_work: null, rationale: "Insufficient confirmed evidence.",
 };
 const original = (Module as any)._load;
 (Module as any)._load = function(name: string, ...args: unknown[]) {
@@ -120,7 +118,7 @@ test("Luna plan assessment retains strict Zod output and bounds without temperat
   assert.equal(request.text.format.type, "json_schema");
   assert.equal(request.text.format.strict, true);
   assert.equal(request.text.format.schema.additionalProperties, false);
-  assert.ok(request.text.format.schema.required.includes("assessed_dimensions"));
+  assert.deepEqual(request.text.format.schema.required, ["grounding", "work_status", "task_review", "uncovered_work", "rationale"]);
 });
 
 test("judge uses Luna none and retains its structured result contract", async () => {

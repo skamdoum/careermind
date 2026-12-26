@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import type { RecoveryState } from "@/lib/gap-investigation/recovery.server";
+import { evidenceGroups, includedInPlanCheck, reviewSnapshot, reviewSummary } from "@/lib/gap-investigation/evidence-review";
 import RecoveryControl from "./recovery-control";
 import PlanRecommendationSection from "./plan-recommendation";
 import Card from "@/app/components/ui/Card";
@@ -51,7 +52,7 @@ const TARGET_ROLE_FIT_LABEL: Record<TargetRoleFitStatus, string> = {
 };
 
 const SOURCE_LABEL = {
-  resume: "From resume",
+  resume: "From résumé",
   user: "From your answer",
   inference: "Interpretation",
 } as const;
@@ -60,6 +61,7 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
   const [bundle, setBundle] = useState<InvestigationBundle>(initialBundle);
   const [content, setContent] = useState("");
   const [sending, setSending] = useState(false);
+  const [loadingSavedAnswer, setLoadingSavedAnswer] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollAfterAnswer = useRef(false);
@@ -83,7 +85,7 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
 
   async function submitTurn() {
     const trimmed = content.trim();
-    if (!trimmed || sending || !canAnswer) return;
+    if (!trimmed || sending || savingEvidence || loadingSavedAnswer || !canAnswer) return;
     setSending(true);
     setError(null);
     try {
@@ -97,6 +99,13 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
       );
       const json = await res.json();
       if (!res.ok || !json?.success) {
+        if (json?.data?.answer_saved === true) {
+          // Read the authoritative transcript and recovery eligibility. Never replay the POST.
+          setLoadingSavedAnswer(true);
+          setContent("");
+          window.location.reload();
+          return;
+        }
         setError(json?.error || "We couldn't confirm your answer. Reload to check your progress.");
         return;
       }
@@ -110,21 +119,68 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
     }
   }
 
+  const [savingEvidence, setSavingEvidence] = useState(false);
+  const [reviewNotice, setReviewNotice] = useState("");
+  const included = evidence.filter(includedInPlanCheck);
+  const [reviewError, setReviewError] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  const summary = reviewSummary(evidence);
+  const candidates = summary.filter(row => row.user_status === "pending");
+  const selected = new Set(candidates.filter(row => choices[row.id] ?? (
+    !row.user_edit && (row.source_type === "resume" ? !!row.resume_excerpt?.trim()
+      : row.source_type === "user" && turns.some(t => t.id === row.origin_turn_id && t.role === "user"))
+  )).map(row => row.id));
+  const rejected = evidence.filter(row => row.user_status === "rejected");
+
+  async function approveSelection() {
+    if (!concluded || !selected.size || savingEvidence || editingId || reviewError) return;
+    setSavingEvidence(true);
+    setReviewNotice("");
+    try {
+      const response = await fetch(`/api/gap-investigations/${investigation.id}/evidence`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(reviewSnapshot(evidence, selected)),
+      });
+      if (response.status === 409) {
+        setReviewError("Evidence changed. Reload before reviewing the latest statements.");
+        return;
+      }
+      const result = await response.json();
+      if (!response.ok || !result.success || !Array.isArray(result.data)) throw new Error();
+      const saved = new Map<string, GapInvestigationEvidenceRow>(
+        result.data.map((row: GapInvestigationEvidenceRow) => [row.id, row])
+      );
+      if (saved.size !== selected.size || [...selected].some(id => {
+        const row = saved.get(id);
+        return !row || !includedInPlanCheck(row);
+      })) throw new Error();
+      setBundle(prev => ({ ...prev, evidence: prev.evidence.map(row => saved.get(row.id) ?? row) }));
+      setReviewNotice("Selection saved. You can check your Action Plan separately.");
+    } catch {
+      setReviewError("Couldn’t verify the save. Reload to check your evidence before continuing.");
+    } finally {
+      setSavingEvidence(false);
+    }
+  }
+
   async function updateEvidence(
     ev: GapInvestigationEvidenceRow,
     nextStatus: UserEvidenceStatus,
     userEdit?: string
   ) {
-    setError(null);
+    setSavingEvidence(true);
+    setReviewNotice("");
     try {
       const res = await fetch(
         `/api/gap-investigations/${investigation.id}/evidence/${ev.id}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ user_status: nextStatus, user_edit: userEdit }),
+          body: JSON.stringify({ user_status: nextStatus, user_edit: userEdit, updated_at: ev.updated_at }),
         }
       );
+      if (res.status === 409) setReviewError("Evidence changed. Reload to review the latest statements.");
       const json = await res.json();
       if (!res.ok || !json?.success) {
         throw new Error(json?.error || "Failed to update evidence");
@@ -135,9 +191,22 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
           e.id === ev.id ? (json.data as GapInvestigationEvidenceRow) : e
         ),
       }));
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Something went wrong");
+      setChoices(prev => ({ ...prev, [ev.id]: false }));
+      setReviewNotice(nextStatus === "pending" ? "Restored to pending. Review before including it."
+        : nextStatus === "rejected" ? "Moved to rejected evidence."
+        : "Included in your next Action Plan check.");
+    } finally {
+      setSavingEvidence(false);
     }
+  }
+
+  if (loadingSavedAnswer) {
+    return (
+      <div role="status" className="text-[13px]">
+        Your answer is saved. Loading the updated conversation…{" "}
+        <a className="underline" href={`/dashboard/gap-investigations/${investigation.id}`}>Reload investigation</a>
+      </div>
+    );
   }
 
   return (
@@ -235,6 +304,8 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
               ]),
             ])}
             investigationId={investigation.id}
+            includedCount={included.length}
+            savingEvidence={savingEvidence || !!editingId || !!reviewError}
           />
         )}
 
@@ -288,7 +359,7 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              disabled={sending}
+              disabled={sending || savingEvidence}
               rows={4}
               placeholder="Type your answer…"
               className="w-full rounded-[6px] border border-[color:var(--color-border-standard)] bg-[color:var(--color-surface)] px-3 py-2 text-[14px] leading-[1.6] text-[color:var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[color:var(--color-accent-ink)]"
@@ -311,7 +382,7 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
               </div>
               <button
                 onClick={submitTurn}
-                disabled={sending || content.trim().length === 0}
+                disabled={sending || savingEvidence || content.trim().length === 0}
                 className="inline-flex items-center rounded-[6px] bg-[color:var(--color-accent-ink)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-50"
               >
                 {sending ? "Thinking…" : "Send"}
@@ -327,35 +398,96 @@ export default function InvestigationClient({ initialBundle, recovery = "ready" 
         )}
       </div>
 
-      {/* Evidence column */}
-      <div className="md:col-span-1 space-y-3">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[color:var(--color-text-muted)]">
-          Candidate evidence · {evidence.length}
-        </div>
-        {evidence.length === 0 && (
-          <div className="text-[13px] text-[color:var(--color-text-muted)]">
-            No evidence extracted yet. As you answer, CareerMind will
-            capture claims here for you to confirm.
+      <section id="evidence-review" aria-labelledby="evidence-title" className="min-w-0 space-y-3 scroll-mt-6 text-[13px] [overflow-wrap:anywhere]">
+        <h2 id="evidence-title" className="text-[14px] font-semibold">Evidence review</h2>
+        <p className="text-[color:var(--color-text-secondary)]">
+          {!evidence.length ? "Evidence will appear here as the investigation progresses." :
+            concluded ? "Check the wording below. Uncheck anything you don’t want to add. Only approved statements inform your Action Plan check."
+            : "You can review individual sources now or wait for the conclusion."}
+        </p>
+        {concluded && (["resume", "user", "inference"] as const).map(source => {
+          const rows = summary.filter(row => row.source_type === source);
+          if (!rows.length) return null;
+          return <div key={source} className="space-y-2">
+            <h3 className="font-semibold">{SOURCE_LABEL[source]}</h3>
+            <ul className="space-y-2">
+              {rows.map(row => (
+                <li key={row.id}>
+                  {includedInPlanCheck(row) ? (
+                    <div><span className="font-medium text-[12px]">✓ Included · </span>{row.user_edit ?? row.claim}</div>
+                  ) : (
+                    <label className="flex items-start gap-2">
+                      <input type="checkbox" className="mt-1 shrink-0" checked={selected.has(row.id)}
+                        disabled={savingEvidence || !!reviewError || !!editingId}
+                        onChange={event => {
+                          const checked = event.currentTarget.checked;
+                          setChoices(prev => ({ ...prev, [row.id]: checked }));
+                        }} />
+                      <span>{row.user_edit ?? row.claim}</span>
+                    </label>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>;
+        })}
+        {concluded && candidates.length > 0 && (
+          <div className="space-y-2">
+            <button type="button" disabled={savingEvidence || !selected.size || !!editingId || !!reviewError}
+              className="rounded-md bg-[color:var(--color-accent-ink)] px-3 py-2 text-white disabled:opacity-50"
+              onClick={approveSelection}>Approve selected ({selected.size})</button>
+            <p className="text-[12px]">Only checked statements will be added. Approval runs no AI check and leaves your conclusion unchanged.</p>
           </div>
         )}
-        {evidence.map((ev) => (
-          <EvidenceCard
-            key={ev.id}
-            ev={ev}
-            onUpdate={updateEvidence}
-            disabled={sending}
-          />
-        ))}
-      </div>
+        <p role="status" className="text-[12px]">{savingEvidence ? "Saving…" : reviewNotice}</p>
+        {reviewError && <p role="alert">{reviewError} <a className="underline" href={`/dashboard/gap-investigations/${investigation.id}`}>Reload investigation</a></p>}
+        {([
+          ["View sources and edit statements", evidence.filter(row => row.user_status !== "rejected")],
+          ["Rejected evidence", rejected],
+        ] as const).map(([label, rows]) => {
+          if (!rows.length) return null;
+          const list = evidenceGroups(rows).map(({ key, items }) => {
+            const cards = items.map(ev => (
+              <EvidenceCard key={ev.id} ev={ev} onUpdate={updateEvidence}
+                answer={ev.source_type === "resume" ? undefined : turns.find(t => t.id === ev.origin_turn_id && t.role === "user")?.content}
+                editing={editingId === ev.id} setEditing={value => setEditingId(value ? ev.id : null)}
+                disabled={sending || savingEvidence || !!reviewError || (!!editingId && editingId !== ev.id)} />
+            ));
+            if (items.length === 1) return cards;
+            const source = items[0].source_type === "user" ? "answer" : "passage";
+            return (
+              <details key={key} className="group rounded-md border border-[color:var(--color-border-subtle)]">
+                <summary className="cursor-pointer p-3">
+                  <span className="group-open:hidden">{items[0].user_edit || items[0].claim}</span>
+                  <span className="hidden group-open:inline">Hide details</span>
+                  {items.length > 1 && <span className="block mt-1 text-[12px] font-medium">{items.length} claims from this {source}</span>}
+                </summary>
+                {cards}
+              </details>
+            );
+          });
+          return (
+            <details key={label} className="space-y-2">
+              <summary className="cursor-pointer py-2 font-semibold">{label}{label === "Rejected evidence" && ` · ${rows.length}`}</summary>
+              {label !== "Rejected evidence" && <p>Related wording stays here for reference. Confirming or saving an edit includes just that statement.</p>}
+              {list}
+            </details>
+          );
+        })}
+      </section>
     </div>
   );
 }
 
 function EvidenceCard({
+  answer, editing, setEditing,
   ev,
   onUpdate,
   disabled,
 }: {
+  answer?: string;
+  editing: boolean;
+  setEditing: (value: boolean) => void;
   ev: GapInvestigationEvidenceRow;
   onUpdate: (
     ev: GapInvestigationEvidenceRow,
@@ -364,7 +496,16 @@ function EvidenceCard({
   ) => Promise<void>;
   disabled: boolean;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  async function save(status: UserEvidenceStatus, edit?: string) {
+    setSaveError("");
+    try {
+      await onUpdate(ev, status, edit);
+      setEditing(false);
+    } catch {
+      setSaveError("Couldn’t save this change. Check your connection and try again.");
+    }
+  }
   const [editText, setEditText] = useState(ev.user_edit || ev.claim);
 
   const statusVariant: "success" | "danger" | "info" | "neutral" =
@@ -383,17 +524,16 @@ function EvidenceCard({
           {SOURCE_LABEL[ev.source_type]}
           {ev.evidence_level ? ` · ${ev.evidence_level}` : ""}
         </div>
-        <Badge variant={statusVariant}>{ev.user_status}</Badge>
+        <Badge className="shrink-0 whitespace-nowrap" variant={statusVariant}>{ev.user_status}</Badge>
       </div>
 
       {!editing ? (
         <p className="text-[13px] leading-[1.5] text-[color:var(--color-text-primary)]">
-          {ev.user_status === "edited" && ev.user_edit
-            ? ev.user_edit
-            : ev.claim}
+          {ev.user_edit || ev.claim}
         </p>
       ) : (
         <textarea
+          aria-label="Edit evidence"
           value={editText}
           onChange={(e) => setEditText(e.target.value)}
           rows={3}
@@ -401,9 +541,15 @@ function EvidenceCard({
         />
       )}
 
+      {answer && !editing && (
+        <details className="text-[12px]">
+          <summary className="cursor-pointer">Your original answer</summary>
+          <blockquote className="whitespace-pre-wrap">{answer}</blockquote>
+        </details>
+      )}
       {ev.resume_excerpt && !editing && (
         <p className="text-[12px] italic text-[color:var(--color-text-muted)] border-l-2 border-[color:var(--color-border-subtle)] pl-2">
-          Resume: {ev.resume_excerpt}
+          {ev.source_type === "resume" ? "Résumé excerpt" : "Supporting text"} · {ev.resume_excerpt}
         </p>
       )}
 
@@ -431,15 +577,17 @@ function EvidenceCard({
         </details>
       )}
 
+      {saveError && <p role="alert">{saveError}</p>}
       <div className="flex flex-wrap gap-1.5 pt-1">
-        {editing ? (
+        {ev.user_status === "rejected" ? (
+          <button disabled={disabled} onClick={() => save("pending")} className="underline disabled:opacity-50">
+            Restore to pending
+          </button>
+        ) : editing ? (
           <>
             <button
               disabled={disabled || !editText.trim()}
-              onClick={async () => {
-                await onUpdate(ev, "edited", editText.trim());
-                setEditing(false);
-              }}
+              onClick={() => save("edited", editText.trim())}
               className="rounded-[6px] bg-[color:var(--color-accent-ink)] px-2.5 py-1 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-50"
             >
               Save edit
@@ -458,11 +606,11 @@ function EvidenceCard({
         ) : (
           <>
             <button
-              disabled={disabled || ev.user_status === "confirmed"}
-              onClick={() => onUpdate(ev, "confirmed")}
+              disabled={disabled || includedInPlanCheck(ev)}
+              onClick={() => ev.user_edit ? save("edited", ev.user_edit) : save("confirmed")}
               className="rounded-[6px] border border-[color:var(--color-border-standard)] px-2.5 py-1 text-[12px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)] disabled:opacity-50"
             >
-              Confirm
+              {ev.user_edit ? "Confirm edit" : "Confirm"}
             </button>
             <button
               disabled={disabled}
@@ -475,8 +623,8 @@ function EvidenceCard({
               Edit
             </button>
             <button
-              disabled={disabled || ev.user_status === "rejected"}
-              onClick={() => onUpdate(ev, "rejected")}
+              disabled={disabled}
+              onClick={() => save("rejected")}
               className="rounded-[6px] border border-[color:var(--color-border-standard)] px-2.5 py-1 text-[12px] font-medium text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-elevated)] disabled:opacity-50"
             >
               Reject

@@ -70,6 +70,15 @@ export async function withAIUsage(options: {
     };
     const investigation = options.route === "kickoff" || options.route === "turn";
     if (claimed.replay) {
+        // Older stored-resume kickoffs could fail preflight before the file upload.
+        // Keep the original claim and its replay window. Never dispatch on replay.
+        if (options.route === "kickoff" && claimed.replay.status === 409 &&
+            (claimed.replay.body as { error?: unknown } | null)?.error === "We couldn't finish the investigation. Reload to check your progress.") {
+            return NextResponse.json({
+                success: false,
+                error: "An earlier start failed. Reload to check for saved progress. If none appears, try again 24 hours after the original attempt.",
+            }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
+        }
         // Older agent failures could store raw SDK messages. Never echo these to a customer.
         const replay = claimed.replay.body as { data?: { code?: string } };
         const safeBody = investigation && claimed.replay.status >= 500 && !replay?.data?.code
@@ -112,8 +121,10 @@ export async function withAIUsage(options: {
                 : { success: false, error: options.route === "compare" && status === 500 ? "Compare failed" : message };
             if (investigation && limited && error instanceof AIUsageError &&
                 ["AI_PROVIDER_INCOMPLETE", "AI_PROVIDER_INVALID_OUTPUT", "AI_PROVIDER_INCONSISTENT_CONCLUSION"].includes(error.code)) {
-                if (options.route === "turn" && op.steps["persist:user_turn"])
+                if (options.route === "turn" && op.steps["persist:user_turn"]) {
+                    body.data.answer_saved = true;
                     body.error = "Your answer is saved. We couldn't finish the assessment. Reload the investigation to check recovery options.";
+                }
                 if (options.route === "kickoff" && op.steps["persist:investigation"])
                     body.error = "We couldn't finish the first question. Reload the analysis and open the saved investigation to continue.";
                 limited = NextResponse.json(body, { status, headers: limited.headers });

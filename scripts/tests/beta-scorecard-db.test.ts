@@ -115,3 +115,22 @@ test("database claim and retry compare-and-set allow only one winner", () => {
   assert.equal(sql("set role service_role;" + retry), week);
   assert.equal(sql("set role service_role;" + retry), "");
 });
+
+test("link participants enter reports after sign-in, internal validation stays excluded", () => {
+  const ids = [randomUUID(),randomUUID(),randomUUID()];
+  sql(`create schema beta_access;
+    create table beta_access.links(google_sub text,email text,internal_test boolean);
+    create table auth.identities(user_id uuid,provider text,identity_data jsonb);
+    alter table auth.users add column last_sign_in_at timestamptz;`);
+  sql(readFileSync("supabase/migrations/20261226000005_wave_one_reporting.sql","utf8"));
+  ids.forEach((id,i)=>sql(`insert into auth.users (id,created_at,last_sign_in_at) values
+    ('${id}','${week}'::date+interval '2 days',${i===2?"null":"now()"});
+    insert into beta_access.links values ('${i}','a${i}@example.test',${i===1});
+    insert into auth.identities values ('${id}','google','{"sub":"${i}","email":"a${i}@example.test","email_verified":true}')`));
+  const read = (internal="null") => reportSchema.parse(JSON.parse(sql("set role service_role;"+query("null",internal))));
+  assert.equal(read().verified_beta_accounts,1);
+  assert.equal(read().periods[1].cohorts.external_beta.registrations,1);
+  assert.equal(read().periods[1].cohorts.internal_test.registrations,1);
+  assert.equal(read(`array['${ids[0]}']::uuid[]`).verified_beta_accounts,0);
+  sql("set role anon;"+query(),/permission denied/);
+});

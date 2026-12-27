@@ -95,3 +95,57 @@ test("Wave 1 Google restriction, identity linking, expiry and founder access", (
   assert.equal(token("token_refresh").error.http_code,403);
   assert.equal(check("invite@example.test","google").error.http_code,403);
 });
+
+test("single-use private links, collisions, expiry, revocation and identity continuity", async () => {
+  sql("grant usage on schema public to anon, authenticated; delete from beta_access.google_members where seat>0; update beta_access.google_members set expires_at='infinity' where seat=0");
+  sql(readFileSync("supabase/migrations/20261226000004_wave_one_links.sql","utf8"));
+  const proof = (n: number) => String(n).repeat(64);
+  const claim = (n: number, email = "new@example.test", sub = "123") =>
+    `set role anon;select public.claim_wave_one_link('${proof(n)}','${email}','${sub}')`;
+  sql(`insert into beta_access.links(seat,proof_hash) select n,encode(sha256(convert_to(repeat(n::text,64),'UTF8')),'hex') from generate_series(1,5) n;
+    update beta_access.links set revoked_at=now() where seat=2;
+    update beta_access.links set expires_at=now() where seat=3;`);
+  for (const n of [0,6]) sql(`insert into beta_access.links(seat,proof_hash) values(${n},repeat('a',64))`,false);
+  for(const role of ["anon","authenticated","service_role"]) {
+    sql(`set role ${role};select * from beta_access.links`, false);
+    sql(`set role ${role};update beta_access.links set revoked_at=null`, false);
+  }
+  sql(claim(1).replace("role anon","role authenticated"),false);
+  for (const n of [2,3,9]) assert.equal(sql(claim(n)),"f");
+  for (const email of ["invite@example.test","owner@example.test"]) assert.equal(sql(claim(1,email)),"f");
+  assert.equal(sql("select count(*) from beta_access.links where claimed_at is not null"),"0");
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const race = (i:number) => promisify(execFile)("psql",["-X","-qAtw","-v","ON_ERROR_STOP=1","-c",
+    claim(5,"race"+i+"@example.test","55"+i)],{env}).then(r=>r.stdout.trim());
+  assert.deepEqual((await Promise.all([race(1),race(2)])).sort(),["f","t"]);
+  assert.equal(sql(claim(1)),"t");
+  assert.equal(sql(claim(1)),"f");
+  assert.equal(sql(claim(1,"other@example.test","987")),"f");
+  assert.equal(sql(claim(4,"other@example.test","123")),"f");
+  assert.equal(sql(claim(4,"new@example.test","987")),"f");
+  assert.equal(sql("select count(*) from beta_access.links where seat=4 and claimed_at is null"),"1");
+  assert.deepEqual(check("new@example.test","google"),{});
+  assert.equal(check("new@example.test","email").error.http_code,403);
+  assert.equal(check("stranger@example.test","google").error.http_code,403);
+  const id="22222222-2222-4222-8222-222222222222";
+  sql(`insert into auth.users values ('${id}','new@example.test','{"provider":"google"}');
+    insert into auth.identities values ('${id}','google','{"sub":"999","email":"new@example.test","email_verified":true}')`);
+  const eligible = (method:string, uid=id, email="new@example.test") => {
+    const e = {user_id:uid,authentication_method:method,claims:{email,sub:uid,amr:[{method:"oauth"}]}};
+    return sql(`set role supabase_auth_admin;select beta_access.wave_one_access_token('${JSON.stringify(e)}') ? 'claims'`);
+  };
+  assert.equal(eligible("oauth"),"f");
+  sql(`update auth.identities set identity_data=identity_data||'{"sub":"123"}' where user_id='${id}'`);
+  assert.equal(eligible("oauth"),"t");
+  assert.equal(eligible("token_refresh"),"t");
+  assert.equal(eligible("password"),"f");
+  sql("update beta_access.links set revoked_at=now() where seat=1");
+  assert.equal(check("new@example.test","google").error.http_code,403);
+  assert.equal(eligible("token_refresh"),"f");
+  assert.equal(eligible("oauth"),"f");
+  const owner="11111111-1111-4111-8111-111111111111";
+  assert.equal(eligible("password",owner,"owner@example.test"),"t");
+  assert.equal(eligible("oauth",owner,"invite@example.test"),"t");
+  assert.equal(sql("select count(*) from beta_access.google_members where seat=0 and expires_at='infinity'"),"1");
+});

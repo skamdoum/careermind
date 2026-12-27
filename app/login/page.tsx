@@ -22,7 +22,7 @@ function LoginForm() {
   const [mode, setMode] = useState<Mode>("login");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState(params.get("google") === "failed"
-    ? "Google sign-in didn’t finish. Choose the Google account invited to CareerMind." : "");
+    ? "Google sign-in didn’t finish. Choose the account you used to join CareerMind." : "");
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const code = mode === "verify" || mode === "reset";
@@ -130,7 +130,7 @@ function LoginForm() {
           <h1 className="text-2xl font-semibold">{titles[mode]}</h1>
           <p className="text-sm text-[color:var(--color-text-secondary)]">
             {mode === "signup" ? "Wave 1 is by invitation. Use the email address we invited." :
-              google && mode === "login" ? "Use the Google account invited to CareerMind." :
+              google && mode === "login" ? "Use the Google account you joined with. New here? Open your private invitation link first." :
               mode === "login" ? "Career decisions for Senior and Principal PMs." :
               code ? "Enter the one-time code sent to your email." : "Enter your account email to reset your password."}
           </p>
